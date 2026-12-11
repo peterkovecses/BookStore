@@ -42,6 +42,17 @@ public sealed class IdentityOutboxTestApplicationFactory : MsSqlWebApplicationFa
         });
     }
 
+    /// <summary>
+    /// Resets the database and removes every message captured by Mailpit.
+    /// </summary>
+    public override async Task ResetDatabaseAsync()
+    {
+        await base.ResetDatabaseAsync();
+        using var mailpit = new HttpClient { BaseAddress = MailpitAddress };
+        using var response = await mailpit.DeleteAsync("/api/v1/messages");
+        response.EnsureSuccessStatusCode();
+    }
+
     public override async ValueTask InitializeAsync()
     {
         await _mailpit.StartAsync();

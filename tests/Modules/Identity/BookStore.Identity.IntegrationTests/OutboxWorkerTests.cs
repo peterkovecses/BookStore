@@ -10,7 +10,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -99,7 +98,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -126,7 +124,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var deferred = Message(new TestEvent(Defer: true));
         var ready = Message(new TestEvent(Slow: false));
         db.OutboxMessages.AddRange(deferred, ready);
@@ -167,7 +164,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var dependent = Message(new TestEvent(Slow: false));
         var unrelated = Message(eventType: "independent.event.v1",
             payload: JsonSerializer.Serialize(new IndependentEvent()));
@@ -208,7 +204,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -243,7 +238,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var slow = Message();
         var fast = Message(new TestEvent(Slow: false));
         db.OutboxMessages.AddRange(slow, fast);
@@ -274,7 +268,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var old = Message();
         old.Status = OutboxStatus.Completed;
         old.CompletedAt = DateTimeOffset.UtcNow.AddDays(-8);
@@ -317,7 +310,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var old = Message();
         old.Status = OutboxStatus.Completed;
         old.CompletedAt = DateTimeOffset.UtcNow.AddDays(-8);
@@ -348,7 +340,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -380,7 +371,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -416,7 +406,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -442,7 +431,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -475,7 +463,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(eventType: eventType, payload: payload);
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -502,7 +489,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         const string secret = "sensitive-test-token";
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(payload: $$"""{"Slow":false,"secret":"{{secret}}"}""");
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -528,7 +514,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Expired: true));
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -553,7 +538,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -582,7 +566,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -627,7 +610,6 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var messages = Enumerable.Range(0, 5).Select(_ => Message()).ToArray();
         db.OutboxMessages.AddRange(messages);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);

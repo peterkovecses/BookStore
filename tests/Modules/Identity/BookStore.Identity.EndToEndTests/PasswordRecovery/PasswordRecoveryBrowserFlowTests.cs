@@ -2,7 +2,7 @@ namespace BookStore.Identity.EndToEndTests.PasswordRecovery;
 
 [Collection("Identity E2E")]
 public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicationFactory factory)
-    : IClassFixture<IdentityOutboxTestApplicationFactory>
+    : IdentityDeliveryTestBase(factory), IClassFixture<IdentityOutboxTestApplicationFactory>
 {
     private const string OldPassword = "Password1!";
     private const string NewPassword = "Different2!";
@@ -18,7 +18,7 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicati
         var uiOrigin = uiAddress.GetLeftPart(UriPartial.Authority);
         var resetPageAddress = new Uri(uiAddress, "/reset-password").ToString();
         var apiAddress = GetUiApiAddress();
-        await using var apiHost = factory.WithWebHostBuilder(builder =>
+        await using var apiHost = Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("AllowedOrigins", uiOrigin);
             builder.UseSetting("Identity:Authentication:AllowedOrigins:0", uiOrigin);
@@ -38,7 +38,7 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicati
             EmailConfirmed = true
         };
         (await users.CreateAsync(user, OldPassword)).Succeeded.Should().BeTrue();
-        using var mailpit = new HttpClient { BaseAddress = factory.MailpitAddress };
+        using var mailpit = new HttpClient { BaseAddress = Factory.MailpitAddress };
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
         var context = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });

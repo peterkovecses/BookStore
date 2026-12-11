@@ -11,7 +11,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         const int count = 8;
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         db.OutboxMessages.AddRange(Enumerable.Range(0, count).Select(_ => Message()));
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         using var firstScope = Factory.Services.CreateScope();
@@ -34,7 +33,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -69,7 +67,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -100,7 +97,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var old = Message();
         old.Status = OutboxStatus.Completed;
         old.CompletedAt = DateTimeOffset.UtcNow.AddDays(-8);
@@ -163,7 +159,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         message.Status = OutboxStatus.Processing;
         message.AttemptCount = 1;
@@ -190,7 +185,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -224,7 +218,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -251,7 +244,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var pending = Message(DateTimeOffset.UtcNow.AddMinutes(-5));
         var failed = Message();
         failed.Status = OutboxStatus.Failed;
@@ -277,7 +269,6 @@ public class OutboxStoreTests(IdentityFactory factory)
         // Arrange
         using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         message.Status = OutboxStatus.Completed;
         message.CompletedAt = DateTimeOffset.UtcNow.AddDays(-8);

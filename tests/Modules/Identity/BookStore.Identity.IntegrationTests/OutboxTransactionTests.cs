@@ -10,7 +10,6 @@ public class OutboxTransactionTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await sut.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var userId = Guid.NewGuid().ToString();
         var eventId = Guid.NewGuid();
         sut.Users.Add(CreateUser(userId));
@@ -32,7 +31,6 @@ public class OutboxTransactionTests(IdentityFactory factory)
         // Arrange
         using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await sut.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var userId = Guid.NewGuid().ToString();
         var eventId = Guid.NewGuid();
         var control = new OutboxWorkerTests.WorkerControl();

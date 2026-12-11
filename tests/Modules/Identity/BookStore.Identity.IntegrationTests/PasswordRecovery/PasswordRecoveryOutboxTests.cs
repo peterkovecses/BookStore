@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests.PasswordRecovery;
 
 [Collection("Identity Integration")]
 public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFactory factory)
-    : IClassFixture<IdentityOutboxTestApplicationFactory>
+    : IdentityDeliveryTestBase(factory), IClassFixture<IdentityOutboxTestApplicationFactory>
 {
     [Fact]
     public async Task ExecuteAsync_WhenCircuitDefersPastExpiry_ShouldExpireAndSendOnlyFreshRequest()
@@ -15,7 +15,7 @@ public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFac
         var cooldownClock = Substitute.For<TimeProvider>();
         cooldownClock.GetUtcNow().Returns(_ =>
             TimeProvider.System.GetUtcNow().AddTicks(Interlocked.Read(ref cooldownOffsetTicks)));
-        await using var host = factory.WithWebHostBuilder(builder =>
+        await using var host = Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Identity:PasswordRecovery:TokenLifetime", "00:00:10");
             builder.ConfigureServices(services =>
@@ -42,7 +42,7 @@ public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFac
         });
         await db.SaveChangesAsync(cancellationToken);
         using var client = host.CreateClient();
-        using var mailpit = new HttpClient { BaseAddress = factory.MailpitAddress };
+        using var mailpit = new HttpClient { BaseAddress = Factory.MailpitAddress };
         using var queued = await client.PostAsJsonAsync(forgotPath, new { Email = email }, cancellationToken);
         queued.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var cooldown = queued.Headers.RetryAfter!.Delta!.Value;

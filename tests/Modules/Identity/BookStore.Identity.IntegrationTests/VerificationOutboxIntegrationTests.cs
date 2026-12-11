@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
 public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplicationFactory factory)
-    : IClassFixture<IdentityOutboxTestApplicationFactory>
+    : IdentityDeliveryTestBase(factory), IClassFixture<IdentityOutboxTestApplicationFactory>
 {
     [Fact]
     public async Task ExecuteAsync_WhenVerificationExpiresAndIsResent_ShouldDeliverFreshLinkAndConfirmAccount()
@@ -13,10 +13,10 @@ public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplica
         const string confirmationPath = "/api/identity/verification/confirmation";
         var cancellationToken = TestContext.Current.CancellationToken;
         var email = $"{Guid.NewGuid():N}@example.com";
-        using var client = factory.CreateClient();
-        using var scope = factory.Services.CreateScope();
+        using var client = Factory.CreateClient();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        using var mailpit = new HttpClient { BaseAddress = factory.MailpitAddress };
+        using var mailpit = new HttpClient { BaseAddress = Factory.MailpitAddress };
         using var registration = await client.PostAsJsonAsync(registrationPath, new RegistrationRequest
         {
             Email = email,
@@ -27,10 +27,10 @@ public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplica
         registration.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var user = await db.Users.SingleAsync(item => item.Email == email, cancellationToken);
         var original = await db.OutboxMessages.SingleAsync(cancellationToken);
-        var circuit = factory.Services.GetRequiredService<IEmailDispatchAvailability>();
+        var circuit = Factory.Services.GetRequiredService<IEmailDispatchAvailability>();
         circuit.GetType().GetMethod("Complete")!.Invoke(circuit, [false, true, false]);
         circuit.GetAvailability().IsAvailable.Should().BeFalse();
-        var worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(factory.Services);
+        var worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(Factory.Services);
 
         try
         {
@@ -49,7 +49,7 @@ public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplica
             {
                 await Task.Delay(remaining, cancellationToken);
             }
-            worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(factory.Services);
+            worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(Factory.Services);
             await worker.StartAsync(cancellationToken);
             await WaitForStatusAsync(db, original.Id, OutboxStatus.Expired, cancellationToken);
             using var emptyMessages = await mailpit.GetFromJsonAsync<JsonDocument>("/api/v1/messages", cancellationToken);
