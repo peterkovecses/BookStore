@@ -2,6 +2,8 @@ namespace BookStore.UI.UnitTests.Features.Authentication.PasswordRecovery;
 
 public sealed class ForgotPasswordTests : BunitTestContext
 {
+    private const string StorageKey = "bookstore.password-recovery-until";
+
     [Fact]
     public void Submit_WhenAccepted_ShouldCountDownAndRestartAfterExpiry()
     {
@@ -15,14 +17,15 @@ public sealed class ForgotPasswordTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Markup.Should().Contain("60 seconds").And.Contain("Delivery is not guaranteed");
+        Countdown(sut).Should().Contain("60 seconds");
+        Message(sut).Should().Contain("Delivery is not guaranteed");
         sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeTrue();
         clock.Advance(TimeSpan.FromSeconds(59));
-        sut.WaitForAssertion(() => sut.Markup.Should().Contain("1 second."));
+        sut.WaitForAssertion(() => Countdown(sut).Should().Be("You can request another email in 1 second."));
         clock.Advance(TimeSpan.FromSeconds(1));
         sut.WaitForAssertion(() => sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse());
         sut.Find("form").Submit();
-        sut.Markup.Should().Contain("60 seconds");
+        Countdown(sut).Should().Contain("60 seconds");
         handler.Count.Should().Be(2);
     }
 
@@ -40,7 +43,8 @@ public sealed class ForgotPasswordTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Markup.Should().Contain(expected);
+        Message(sut).Should().Contain(expected);
+        sut.FindAll("p[role=status]").Should().BeEmpty();
         sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse();
     }
 
@@ -63,13 +67,14 @@ public sealed class ForgotPasswordTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Markup.Should().Contain("Too many requests").And.Contain("7 seconds");
+        Message(sut).Should().Contain("Too many requests");
+        Countdown(sut).Should().Contain("7 seconds");
         clock.Advance(TimeSpan.FromSeconds(7));
         sut.WaitForAssertion(() => sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse());
     }
 
     [Fact]
-    public void Open_WhenStoredCooldownExists_ShouldRestoreAndDisposeTimer()
+    public void Open_WhenStoredCooldownExists_ShouldRestoreCooldownWithoutSending()
     {
         // Arrange
         var clock = new FakeTimeProvider();
@@ -82,10 +87,27 @@ public sealed class ForgotPasswordTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Markup.Should().Contain("10 seconds");
+        Countdown(sut).Should().Contain("10 seconds");
+        sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeTrue();
         handler.Count.Should().Be(0);
-        sut.Dispose();
-        clock.Advance(TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public void Dispose_WhenCooldownIsRunning_ShouldStopRefreshingCountdown()
+    {
+        // Arrange
+        var clock = new FakeTimeProvider();
+        var expiry = clock.GetUtcNow().AddSeconds(10).ToUnixTimeMilliseconds().ToString();
+        var sut = RenderPage(clock, new Handler(_ => new HttpResponseMessage(HttpStatusCode.NoContent)), expiry);
+        var expected = sut.RenderCount;
+
+        // Act
+        DisposeComponents();
+        var act = () => clock.Advance(TimeSpan.FromMinutes(1));
+
+        // Assert
+        act.Should().NotThrow();
+        sut.RenderCount.Should().Be(expected);
     }
 
     [Fact]
@@ -110,13 +132,17 @@ public sealed class ForgotPasswordTests : BunitTestContext
 
     private IRenderedComponent<ForgotPassword> RenderPage(FakeTimeProvider clock, Handler handler, string? stored = null)
     {
-        JSInterop.Setup<string?>("sessionStorage.getItem", _ => true).SetResult(stored);
-        JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
+        JSInterop.Setup<string?>("sessionStorage.getItem", StorageKey).SetResult(stored);
+        JSInterop.SetupVoid("sessionStorage.setItem", invocation => Equals(invocation.Arguments[0], StorageKey)).SetVoidResult();
         Services.AddSingleton<TimeProvider>(clock);
         Services.AddSingleton(new PasswordRecoveryClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.example.com") }));
 
         return RenderComponent<ForgotPassword>();
     }
+
+    private static string Countdown(IRenderedComponent<ForgotPassword> page) => page.Find("p[role=status]").TextContent;
+
+    private static string Message(IRenderedComponent<ForgotPassword> page) => page.Find("div[role=status]").TextContent;
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {

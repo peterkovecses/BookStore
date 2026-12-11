@@ -1,138 +1,130 @@
 namespace BookStore.UI.UnitTests.Features.Authentication.Shared;
 
-public class AuthenticationPagesTests
+public sealed class AuthenticationPagesTests : BunitTestContext
 {
+    private const string ApiBaseAddress = "https://api.example.com";
+    private const string VerificationLinkIdentifier = "bookStoreVerificationLink.take";
+    private const string PasswordResetLinkIdentifier = "bookStoreVerificationLink.takePasswordReset";
+    private const string SessionStorageGetItem = "sessionStorage.getItem";
+    private const string VerificationCooldownKey = "bookstore.verification-resend-until";
+    private const string PasswordRecoveryCooldownKey = "bookstore.password-recovery-until";
+    private const string EncodedToken = "encoded-token";
+
     [Fact]
-    public async Task Register_WhenOpened_ShouldRenderRequiredFields()
+    public void Register_WhenOpened_ShouldRenderRequiredFields()
     {
         // Arrange
-        using var services = CreateServices();
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        string[] expected = ["firstName", "lastName", "email", "password", "confirmPassword"];
+        var http = CreateHttpClient(HttpStatusCode.NoContent);
+        Services.AddSingleton(new RegistrationClient(http));
+        Services.AddSingleton(provider => new PasswordPolicyClient(http, provider.GetRequiredService<ILogger<PasswordPolicyClient>>()));
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<Register>()).ToHtmlString());
+        var sut = RenderComponent<Register>();
 
         // Assert
-        actual.Should().Contain("id=\"firstName\"").And.Contain("id=\"lastName\"")
-            .And.Contain("id=\"email\"").And.Contain("id=\"password\"").And.Contain("id=\"confirmPassword\"");
+        var actual = sut.FindAll("input").Select(input => input.Id);
+        actual.Should().Contain(expected);
     }
 
     [Fact]
-    public async Task VerificationPending_WhenOpened_ShouldExplainNeutralResend()
+    public void VerificationPending_WhenOpened_ShouldExplainNeutralResend()
     {
         // Arrange
-        using var services = CreateServices();
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        JSInterop.Setup<string?>(SessionStorageGetItem, VerificationCooldownKey).SetResult(null);
+        Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(new RegistrationClient(CreateHttpClient(HttpStatusCode.NoContent)));
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<VerificationPending>()).ToHtmlString());
+        var sut = RenderComponent<VerificationPending>();
 
         // Assert
-        actual.Should().Contain("If the address is eligible").And.Contain("Delivery is not guaranteed")
-            .And.Contain("id=\"resendEmail\"");
+        sut.Find("p").TextContent.Should().Contain("If the address is eligible").And.Contain("Delivery is not guaranteed");
+        sut.Find("#resendEmail").GetAttribute("type").Should().Be("email");
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.NoContent, "Your email is confirmed", "href=\"login\"")]
-    [InlineData(HttpStatusCode.BadRequest, "invalid or expired", "href=\"verification-pending\"")]
-    [InlineData(HttpStatusCode.TooManyRequests, "confirmation is unavailable", "href=\"verification-pending\"")]
-    public async Task VerifyEmail_WhenApiResponds_ShouldRenderSafeFeedback(HttpStatusCode response, string expected, string expectedLink)
+    [InlineData(HttpStatusCode.NoContent, "[role=status]", "Your email is confirmed", "login")]
+    [InlineData(HttpStatusCode.BadRequest, "[role=alert]", "invalid or expired", "verification-pending")]
+    [InlineData(HttpStatusCode.TooManyRequests, "[role=alert]", "confirmation is unavailable", "verification-pending")]
+    public void VerifyEmail_WhenApiResponds_ShouldRenderSafeFeedback(
+        HttpStatusCode response, string feedbackSelector, string expected, string expectedLink)
     {
         // Arrange
-        var js = Substitute.For<IJSRuntime>();
-        js.InvokeAsync<IdentityLink?>("bookStoreVerificationLink.take", Arg.Any<object?[]?>())
-            .Returns(new ValueTask<IdentityLink?>(new IdentityLink("user", "encoded-token")));
-        using var services = new ServiceCollection()
-            .AddLogging()
-            .AddSingleton(js)
-            .AddSingleton(new RegistrationClient(new HttpClient(new Handler(response)) { BaseAddress = new Uri("https://api.example.com") }))
-            .BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        JSInterop.Setup<IdentityLink?>(VerificationLinkIdentifier).SetResult(new IdentityLink("user", EncodedToken));
+        Services.AddSingleton(new RegistrationClient(CreateHttpClient(response)));
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<VerifyEmail>()).ToHtmlString());
+        var sut = RenderComponent<VerifyEmail>();
 
         // Assert
-        actual.Should().Contain(expected).And.Contain(expectedLink).And.NotContain("encoded-token");
+        sut.WaitForAssertion(() => sut.Find(feedbackSelector).TextContent.Should().Contain(expected));
+        LinkTargets(sut).Should().Contain(expectedLink);
+        sut.Markup.Should().NotContain(EncodedToken);
     }
 
     [Fact]
-    public async Task VerifyEmail_WhenLinkIsMissing_ShouldOfferResend()
+    public void VerifyEmail_WhenLinkIsMissing_ShouldOfferResend()
     {
         // Arrange
-        var js = Substitute.For<IJSRuntime>();
-        js.InvokeAsync<IdentityLink?>("bookStoreVerificationLink.take", Arg.Any<object?[]?>())
-            .Returns(new ValueTask<IdentityLink?>((IdentityLink?)null));
-        using var services = new ServiceCollection()
-            .AddLogging()
-            .AddSingleton(js)
-            .AddSingleton(new RegistrationClient(new HttpClient(new Handler(HttpStatusCode.NoContent)) { BaseAddress = new Uri("https://api.example.com") }))
-            .BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        const string expectedLink = "verification-pending";
+        JSInterop.Setup<IdentityLink?>(VerificationLinkIdentifier).SetResult(null);
+        Services.AddSingleton(new RegistrationClient(CreateHttpClient(HttpStatusCode.NoContent)));
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<VerifyEmail>()).ToHtmlString());
+        var sut = RenderComponent<VerifyEmail>();
 
         // Assert
-        actual.Should().Contain("invalid or expired").And.Contain("href=\"verification-pending\"");
+        sut.WaitForAssertion(() => sut.Find("[role=alert]").TextContent.Should().Contain("invalid or expired"));
+        LinkTargets(sut).Should().Contain(expectedLink);
     }
 
     [Fact]
-    public async Task ForgotPassword_WhenOpened_ShouldExplainNeutralResponse()
+    public void ForgotPassword_WhenOpened_ShouldExplainNeutralResponse()
     {
         // Arrange
-        using var services = CreatePasswordRecoveryServices();
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        const string expectedLink = "login";
+        JSInterop.Setup<string?>(SessionStorageGetItem, PasswordRecoveryCooldownKey).SetResult(null);
+        AddPasswordRecoveryServices();
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<ForgotPassword>()).ToHtmlString());
+        var sut = RenderComponent<ForgotPassword>();
 
         // Assert
-        actual.Should().Contain("If the address is eligible").And.Contain("id=\"email\"")
-            .And.Contain("href=\"login\"");
+        sut.Find("p").TextContent.Should().Contain("If the address is eligible");
+        sut.Find("#email").GetAttribute("type").Should().Be("email");
+        LinkTargets(sut).Should().Contain(expectedLink);
     }
 
     [Fact]
-    public async Task ResetPassword_WhenLinkIsMissing_ShouldOfferNewLinkWithoutPasswordForm()
+    public void ResetPassword_WhenLinkIsMissing_ShouldOfferNewLinkWithoutPasswordForm()
     {
         // Arrange
-        var js = Substitute.For<IJSRuntime>();
-        js.InvokeAsync<IdentityLink?>("bookStoreVerificationLink.takePasswordReset", Arg.Any<object?[]?>())
-            .Returns(new ValueTask<IdentityLink?>((IdentityLink?)null));
-        using var services = CreatePasswordRecoveryServices(js);
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        JSInterop.Setup<IdentityLink?>(PasswordResetLinkIdentifier).SetResult(null);
+        AddPasswordRecoveryServices();
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<ResetPassword>()).ToHtmlString());
+        var sut = RenderComponent<ResetPassword>();
 
         // Assert
-        actual.Should().Contain("invalid, expired or already used").And.Contain("href=\"forgot-password\"")
-            .And.NotContain("id=\"newPassword\"");
+        AssertNewLinkOffered(sut);
     }
 
     [Fact]
-    public async Task ResetPassword_WhenLinkIsValid_ShouldRenderPasswordFieldsWithoutLinkData()
+    public void ResetPassword_WhenLinkIsValid_ShouldRenderPasswordFieldsWithoutLinkData()
     {
         // Arrange
-        var js = Substitute.For<IJSRuntime>();
-        js.InvokeAsync<IdentityLink?>("bookStoreVerificationLink.takePasswordReset", Arg.Any<object?[]?>())
-            .Returns(new ValueTask<IdentityLink?>(new IdentityLink("user-1", "encoded-token")));
-        using var services = CreatePasswordRecoveryServices(js);
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        const string userId = "user-1";
+        JSInterop.Setup<IdentityLink?>(PasswordResetLinkIdentifier).SetResult(new IdentityLink(userId, EncodedToken));
+        AddPasswordRecoveryServices();
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<ResetPassword>()).ToHtmlString());
+        var sut = RenderComponent<ResetPassword>();
 
         // Assert
-        actual.Should().Contain("id=\"newPassword\"").And.Contain("id=\"confirmPassword\"")
-            .And.NotContain("encoded-token").And.NotContain("user-1");
+        sut.Find("#newPassword").GetAttribute("type").Should().Be("password");
+        sut.Find("#confirmPassword").GetAttribute("type").Should().Be("password");
+        sut.Markup.Should().NotContain(EncodedToken).And.NotContain(userId);
     }
 
     [Theory]
@@ -140,23 +132,38 @@ public class AuthenticationPagesTests
     [InlineData("user-1", "")]
     [InlineData("user-1", "invalid%token")]
     [InlineData("user-1", "invalid token")]
-    public async Task ResetPassword_WhenLinkIsMalformed_ShouldOfferNewLinkWithoutPasswordForm(string userId, string token)
+    public void ResetPassword_WhenLinkIsMalformed_ShouldOfferNewLinkWithoutPasswordForm(string userId, string token)
     {
         // Arrange
-        var js = Substitute.For<IJSRuntime>();
-        js.InvokeAsync<IdentityLink?>("bookStoreVerificationLink.takePasswordReset", Arg.Any<object?[]?>())
-            .Returns(new ValueTask<IdentityLink?>(new IdentityLink(userId, token)));
-        using var services = CreatePasswordRecoveryServices(js);
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        JSInterop.Setup<IdentityLink?>(PasswordResetLinkIdentifier).SetResult(new IdentityLink(userId, token));
+        AddPasswordRecoveryServices();
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-            (await renderer.RenderComponentAsync<ResetPassword>()).ToHtmlString());
+        var sut = RenderComponent<ResetPassword>();
 
         // Assert
-        actual.Should().Contain("invalid, expired or already used").And.Contain("href=\"forgot-password\"")
-            .And.NotContain("id=\"newPassword\"");
+        AssertNewLinkOffered(sut);
     }
+
+    private static void AssertNewLinkOffered(IRenderedComponent<ResetPassword> sut)
+    {
+        sut.Find("[role=alert]").TextContent.Should().Contain("invalid, expired or already used");
+        LinkTargets(sut).Should().Contain("forgot-password");
+        sut.FindAll("#newPassword").Should().BeEmpty();
+    }
+
+    private static IEnumerable<string?> LinkTargets(IRenderedFragment sut) =>
+        sut.FindAll("a").Select(link => link.GetAttribute("href"));
+
+    private void AddPasswordRecoveryServices()
+    {
+        Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(new PasswordRecoveryClient(CreateHttpClient(HttpStatusCode.NoContent)));
+        Services.AddSingleton(new AuthenticationSession(CreateHttpClient(HttpStatusCode.NoContent), new TestSessionLock()));
+    }
+
+    private static HttpClient CreateHttpClient(HttpStatusCode status) =>
+        new(new Handler(status)) { BaseAddress = new Uri(ApiBaseAddress) };
 
     private sealed class Handler(HttpStatusCode status) : HttpMessageHandler
     {
@@ -164,35 +171,9 @@ public class AuthenticationPagesTests
             Task.FromResult(new HttpResponseMessage(status));
     }
 
-    private static ServiceProvider CreateServices() =>
-        new ServiceCollection()
-            .AddLogging()
-            .AddSingleton(Substitute.For<IJSRuntime>())
-            .AddSingleton(TimeProvider.System)
-            .AddSingleton<NavigationManager>(new TestNavigationManager())
-            .AddSingleton(new RegistrationClient(new HttpClient(new Handler(HttpStatusCode.NoContent)) { BaseAddress = new Uri("https://api.example.com") }))
-            .AddSingleton(provider => new PasswordPolicyClient(
-                new HttpClient(new Handler(HttpStatusCode.NoContent)) { BaseAddress = new Uri("https://api.example.com") },
-                provider.GetRequiredService<ILogger<PasswordPolicyClient>>()))
-            .BuildServiceProvider();
-
-    private static ServiceProvider CreatePasswordRecoveryServices(IJSRuntime? js = null) =>
-        new ServiceCollection()
-            .AddLogging()
-            .AddSingleton(js ?? Substitute.For<IJSRuntime>())
-            .AddSingleton(TimeProvider.System)
-            .AddSingleton(new PasswordRecoveryClient(new HttpClient(new Handler(HttpStatusCode.NoContent)) { BaseAddress = new Uri("https://api.example.com") }))
-            .AddSingleton(new AuthenticationSession(new HttpClient(new Handler(HttpStatusCode.NoContent)) { BaseAddress = new Uri("https://api.example.com") }, new TestSessionLock()))
-            .BuildServiceProvider();
-
     private sealed class TestSessionLock : ISessionLock
     {
         public Task AcquireAsync() => Task.CompletedTask;
         public Task ReleaseAsync() => Task.CompletedTask;
-    }
-
-    private sealed class TestNavigationManager : NavigationManager
-    {
-        internal TestNavigationManager() => Initialize("https://example.com/", "https://example.com/");
     }
 }

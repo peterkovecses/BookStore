@@ -1,9 +1,9 @@
 namespace BookStore.UI.UnitTests.Features.Books.BookSearch.Components;
 
-public class BookSearchFilterTests
+public sealed class BookSearchFilterTests : BunitTestContext
 {
     [Fact]
-    public async Task Render_WhenAuthorsIncludeLongName_ShouldRenderFullNamesAndSelectedAuthor()
+    public void Render_WhenAuthorsIncludeLongName_ShouldRenderFullNamesAndSelectedAuthor()
     {
         // Arrange
         const string expectedLongName = "The Culinary Institute of America";
@@ -15,34 +15,18 @@ public class BookSearchFilterTests
         var apiClient = Substitute.For<IBookStoreApiClient>();
         apiClient.GetSearchFiltersAsync(Arg.Any<CancellationToken>())
             .Returns(Result.Success(new BookSearchFiltersDto { Authors = expectedAuthors }));
-
-        using var services = new ServiceCollection()
-            .AddLogging()
-            .AddSingleton(apiClient)
-            .AddSingleton(Substitute.For<NavigationManager>())
-            .AddSingleton<NotificationService>()
-            .BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
-        var parameters = ParameterView.FromDictionary(new Dictionary<string, object?>
-        {
-            [nameof(BookSearchFilter.Filter)] = new BookSearchParameters { AuthorIds = [selectedAuthorId] }
-        });
+        Services.AddSingleton(apiClient);
+        Services.AddSingleton<NotificationService>();
 
         // Act
-        var actual = await renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            var sut = await renderer.RenderComponentAsync<BookSearchFilter>(parameters);
-
-            return sut.ToHtmlString();
-        });
+        var sut = RenderComponent<BookSearchFilter>(parameters => parameters
+            .Add(component => component.Filter, new BookSearchParameters { AuthorIds = [selectedAuthorId] }));
 
         // Assert
         foreach (var expected in expectedAuthors)
         {
-            actual.Should().Contain(expected.Name);
+            sut.Find($"label[for=author-{expected.Id}]").TextContent.Trim().Should().Be(expected.Name);
+            sut.Find($"#author-{expected.Id}").HasAttribute("checked").Should().Be(expected.Id == selectedAuthorId);
         }
-
-        actual.Should().Contain($"id=\"author-{selectedAuthorId}\" checked");
-        actual.Should().Contain($"for=\"author-{selectedAuthorId}\"");
     }
 }

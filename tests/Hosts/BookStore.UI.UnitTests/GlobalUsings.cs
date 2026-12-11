@@ -20,6 +20,7 @@ global using System.Text;
 global using BookStore.UI.Common.Services;
 global using BookStore.UI.Common.Utils;
 global using Microsoft.AspNetCore.Components;
+global using Microsoft.AspNetCore.Components.Forms;
 global using Microsoft.AspNetCore.Components.Web;
 global using Microsoft.Extensions.DependencyInjection;
 global using Microsoft.Extensions.Logging;
