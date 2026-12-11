@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests.PasswordRecovery;
 
 [Collection("Identity Integration")]
 public sealed class PasswordRecoveryTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     private const string OldPassword = "Password1!";
     private const string NewPassword = "Different2!";

@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests.PasswordRecovery;
 
 [Collection("Identity Integration")]
 public sealed class PasswordRecoveryRetryTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenIntermediateRequestIsExpiredOrLegacyAndStale_ShouldNotCreateEmailEvent()

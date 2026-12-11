@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
 public class OutboxStoreTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ClaimAsync_WhenTwoWorkersCompete_ShouldClaimEachRecordOnce()

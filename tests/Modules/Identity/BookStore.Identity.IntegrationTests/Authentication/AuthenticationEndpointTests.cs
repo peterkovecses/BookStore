@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests.Authentication;
 
 [Collection("Identity Integration")]
 public sealed class AuthenticationEndpointTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     private const string Origin = "https://ui.example.test";
     private const string Password = "Password1!";

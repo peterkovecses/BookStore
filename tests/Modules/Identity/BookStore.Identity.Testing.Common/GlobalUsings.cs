@@ -11,3 +11,4 @@ global using Microsoft.Extensions.DependencyInjection.Extensions;
 global using Microsoft.Extensions.Hosting;
 global using Microsoft.Extensions.Logging;
 global using NSubstitute;
+global using Microsoft.AspNetCore.Mvc.Testing;

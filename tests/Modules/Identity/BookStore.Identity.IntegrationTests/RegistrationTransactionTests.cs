@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
 public class RegistrationTransactionTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     private const string FirstName = "Jane";
     private const string LastName = "Doe";

@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
 public class RegistrationTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     private const string RegistrationPath = "/api/identity/registration";
     private const string DefaultPassword = "Password1!";

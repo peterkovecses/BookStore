@@ -1,8 +1,8 @@
 namespace BookStore.Identity.IntegrationTests.PasswordRecovery;
 
 [Collection("Identity Integration")]
-public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFactory factory)
-    : IdentityDeliveryTestBase(factory), IClassFixture<IdentityOutboxTestApplicationFactory>
+public sealed class PasswordRecoveryOutboxTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenCircuitDefersPastExpiry_ShouldExpireAndSendOnlyFreshRequest()
@@ -15,7 +15,7 @@ public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFac
         var cooldownClock = Substitute.For<TimeProvider>();
         cooldownClock.GetUtcNow().Returns(_ =>
             TimeProvider.System.GetUtcNow().AddTicks(Interlocked.Read(ref cooldownOffsetTicks)));
-        await using var host = Factory.WithWebHostBuilder(builder =>
+        await using var host = Factory.WithMailpitDelivery(builder =>
         {
             builder.UseSetting("Identity:PasswordRecovery:TokenLifetime", "00:00:10");
             builder.ConfigureServices(services =>

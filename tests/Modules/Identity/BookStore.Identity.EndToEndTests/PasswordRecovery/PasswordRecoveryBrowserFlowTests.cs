@@ -1,8 +1,8 @@
 namespace BookStore.Identity.EndToEndTests.PasswordRecovery;
 
 [Collection("Identity E2E")]
-public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicationFactory factory)
-    : IdentityDeliveryTestBase(factory), IClassFixture<IdentityOutboxTestApplicationFactory>
+public sealed class PasswordRecoveryBrowserFlowTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     private const string OldPassword = "Password1!";
     private const string NewPassword = "Different2!";
@@ -18,7 +18,7 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicati
         var uiOrigin = uiAddress.GetLeftPart(UriPartial.Authority);
         var resetPageAddress = new Uri(uiAddress, "/reset-password").ToString();
         var apiAddress = GetUiApiAddress();
-        await using var apiHost = Factory.WithWebHostBuilder(builder =>
+        await using var apiHost = Factory.WithMailpitDelivery(builder =>
         {
             builder.UseSetting("AllowedOrigins", uiOrigin);
             builder.UseSetting("Identity:Authentication:AllowedOrigins:0", uiOrigin);

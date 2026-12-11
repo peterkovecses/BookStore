@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests.Verification;
 
 [Collection("Identity Integration")]
 public class ResendVerificationHandlerTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task EnqueueAsync_WhenOutboxInsertFails_ShouldRollBackCooldown()

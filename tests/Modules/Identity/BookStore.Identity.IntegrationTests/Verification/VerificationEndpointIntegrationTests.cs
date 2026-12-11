@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests.Verification;
 
 [Collection("Identity Integration")]
 public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     private const string ConfirmationPath = "/api/identity/verification/confirmation";
     private const string ResendPath = "/api/identity/verification/resend";

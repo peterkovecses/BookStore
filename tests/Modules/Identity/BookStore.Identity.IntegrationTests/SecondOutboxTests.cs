@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
 public class SecondOutboxTests(IdentityFactory factory)
-    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenAnotherModuleOwnsAnOutbox_ShouldProcessOnlyCommittedModuleEvents()

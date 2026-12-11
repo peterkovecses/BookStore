@@ -1,7 +1,7 @@
 namespace BookStore.Identity.IntegrationTests.Verification;
 
 [Collection("Identity Integration")]
-public sealed class SharedKeyRingRecoveryTests
+public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenProducerRestartsAndDeliveryRetries_ShouldDecryptAndConfirmAcrossInstances()
@@ -18,7 +18,6 @@ public sealed class SharedKeyRingRecoveryTests
         var request = new CertificateRequest("CN=BookStore recovery test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         File.WriteAllBytes(certificatePath, certificate.Export(X509ContentType.Pkcs12, certificatePassword));
-        await using var database = new MsSqlBuilder(ContainerImages.MsSql).Build();
         var sender = Substitute.For<IEmailSender>();
         var delivered = new TaskCompletionSource<EmailMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var accepted = new ConcurrentQueue<EmailMessage>();
@@ -38,12 +37,12 @@ public sealed class SharedKeyRingRecoveryTests
 
         try
         {
-            await database.StartAsync(cancellationToken);
+            var connectionString = CreateIsolatedDatabaseConnectionString();
             var email = $"{Guid.NewGuid():N}@example.com";
             Guid eventId;
             string userId;
             string persistedPayload;
-            await using (var producer = new RecoveryFactory(database.GetConnectionString(), keyDirectory, certificatePath, sender))
+            await using (var producer = new RecoveryFactory(connectionString, keyDirectory, certificatePath, sender))
             {
                 using var client = producer.CreateClient();
                 using var scope = producer.Services.CreateScope();
@@ -65,7 +64,7 @@ public sealed class SharedKeyRingRecoveryTests
             }
 
             // Act
-            await using (var retrying = new RecoveryFactory(database.GetConnectionString(), keyDirectory, certificatePath, sender))
+            await using (var retrying = new RecoveryFactory(connectionString, keyDirectory, certificatePath, sender))
             {
                 using var scope = retrying.Services.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -84,7 +83,7 @@ public sealed class SharedKeyRingRecoveryTests
                 }
             }
 
-            await using var recovering = new RecoveryFactory(database.GetConnectionString(), keyDirectory, certificatePath, sender);
+            await using var recovering = new RecoveryFactory(connectionString, keyDirectory, certificatePath, sender);
             using var recoveryScope = recovering.Services.CreateScope();
             var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             using var recoveryWorker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(recovering.Services);
@@ -132,6 +131,17 @@ public sealed class SharedKeyRingRecoveryTests
                 Directory.Delete(keyDirectory, recursive: true);
             }
         }
+    }
+
+    private string CreateIsolatedDatabaseConnectionString()
+    {
+        using var scope = factory.Services.CreateScope();
+        var sharedConnectionString = scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.GetConnectionString();
+
+        return new SqlConnectionStringBuilder(sharedConnectionString)
+        {
+            InitialCatalog = $"key_ring_recovery_{Guid.NewGuid():N}"
+        }.ConnectionString;
     }
 
     private static async Task<OutboxMessage> WaitForMessageAsync(
