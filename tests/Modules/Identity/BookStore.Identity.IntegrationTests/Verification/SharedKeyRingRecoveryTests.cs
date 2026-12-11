@@ -35,9 +35,10 @@ public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
             return Task.CompletedTask;
         });
 
+        var connectionString = CreateIsolatedDatabaseConnectionString();
+
         try
         {
-            var connectionString = CreateIsolatedDatabaseConnectionString();
             var email = $"{Guid.NewGuid():N}@example.com";
             Guid eventId;
             string userId;
@@ -126,9 +127,16 @@ public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
         }
         finally
         {
-            if (Directory.Exists(keyDirectory))
+            try
             {
-                Directory.Delete(keyDirectory, recursive: true);
+                await DropDatabaseAsync(connectionString);
+            }
+            finally
+            {
+                if (Directory.Exists(keyDirectory))
+                {
+                    Directory.Delete(keyDirectory, recursive: true);
+                }
             }
         }
     }
@@ -142,6 +150,28 @@ public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
         {
             InitialCatalog = $"key_ring_recovery_{Guid.NewGuid():N}"
         }.ConnectionString;
+    }
+
+    private static async Task DropDatabaseAsync(string connectionString)
+    {
+        var builder = new SqlConnectionStringBuilder(connectionString);
+        var databaseName = builder.InitialCatalog;
+        builder.InitialCatalog = "master";
+        using (var pooled = new SqlConnection(connectionString))
+        {
+            SqlConnection.ClearPool(pooled);
+        }
+
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(CancellationToken.None);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @quoted nvarchar(258) = QUOTENAME(@name);
+            IF DB_ID(@name) IS NOT NULL
+                EXEC (N'ALTER DATABASE ' + @quoted + N' SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ' + @quoted + N';');
+            """;
+        command.Parameters.AddWithValue("@name", databaseName);
+        await command.ExecuteNonQueryAsync(CancellationToken.None);
     }
 
     private static Task<OutboxMessage> WaitForMessageAsync(
