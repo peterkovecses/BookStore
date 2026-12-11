@@ -69,7 +69,13 @@ public class CatalogWebApplicationFactory : MsSqlWebApplicationFactory<Program, 
 
     public override async ValueTask DisposeAsync()
     {
-        await base.DisposeAsync();
-        await _azuriteContainer.DisposeAsync();
+        try
+        {
+            await base.DisposeAsync();
+        }
+        finally
+        {
+            await _azuriteContainer.DisposeAsync();
+        }
     }
 }

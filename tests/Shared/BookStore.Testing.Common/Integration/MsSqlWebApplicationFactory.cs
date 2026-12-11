@@ -79,17 +79,24 @@ public abstract class MsSqlWebApplicationFactory<TMarker, TDbContext> : BaseWebA
     /// </summary>
     public override async ValueTask DisposeAsync()
     {
-        if (_dbConnection is not null)
+        try
         {
-            if (_dbConnection.State == ConnectionState.Open)
-            {
-                await _dbConnection.CloseAsync();
-            }
-            _dbConnection.Dispose();
+            await base.DisposeAsync();
         }
-
-        await _dbContainer.DisposeAsync();
-        await base.DisposeAsync();
+        finally
+        {
+            try
+            {
+                if (_dbConnection is not null)
+                {
+                    await _dbConnection.DisposeAsync();
+                }
+            }
+            finally
+            {
+                await _dbContainer.DisposeAsync();
+            }
+        }
     }
 
     private async Task InitializeRespawnerAsync()
