@@ -268,14 +268,12 @@ public sealed class PasswordRecoveryRetryTests(IdentityFactory factory)
     private static async Task<OutboxMessage> WaitAsync(
         IdentityDbContext db, Func<OutboxMessage, bool> predicate, CancellationToken cancellationToken)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (true)
-        {
-            var messages = await db.OutboxMessages.AsNoTracking().ToListAsync(deadline.Token);
-            var match = messages.FirstOrDefault(predicate);
-            if (match is not null) return match;
-            await Task.Delay(100, deadline.Token);
-        }
+        var messages = await Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().ToListAsync(token),
+            items => items.Any(predicate),
+            "an outbox message matches the expected state",
+            cancellationToken: cancellationToken);
+
+        return messages.First(predicate);
     }
 }

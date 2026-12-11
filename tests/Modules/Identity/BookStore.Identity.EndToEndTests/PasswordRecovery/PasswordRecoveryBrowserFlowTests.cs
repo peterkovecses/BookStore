@@ -204,32 +204,18 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityFactory factory)
     }
 
     private static async Task<OutboxMessage> WaitForOutboxMessageAsync(
-        IdentityDbContext db, string userId, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (true)
-        {
-            var message = await db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
-                item => item.EventType == PasswordRecoveryRequestedHandler.EmailEventType && item.Payload.Contains(userId),
-                deadline.Token);
-            if (message is not null)
-            {
-                return message;
-            }
+        IdentityDbContext db, string userId, CancellationToken cancellationToken) =>
+        (await Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
+                item => item.EventType == PasswordRecoveryRequestedHandler.EmailEventType && item.Payload.Contains(userId), token),
+            message => message is not null,
+            $"a password reset email event is queued for user {userId}",
+            cancellationToken: cancellationToken))!;
 
-            await Task.Delay(100, deadline.Token);
-        }
-    }
-
-    private static async Task WaitForStatusAsync(
-        IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (!await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, deadline.Token))
-        {
-            await Task.Delay(100, deadline.Token);
-        }
-    }
+    private static Task WaitForStatusAsync(
+        IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, token),
+            $"outbox message {id} is {status}",
+            cancellationToken: cancellationToken);
 }

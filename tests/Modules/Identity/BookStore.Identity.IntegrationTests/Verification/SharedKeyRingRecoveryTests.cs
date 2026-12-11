@@ -144,22 +144,13 @@ public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
         }.ConnectionString;
     }
 
-    private static async Task<OutboxMessage> WaitForMessageAsync(
-        IdentityDbContext db, Guid id, Func<OutboxMessage, bool> predicate, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (true)
-        {
-            var message = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, deadline.Token);
-            if (predicate(message))
-            {
-                return message;
-            }
-
-            await Task.Delay(100, deadline.Token);
-        }
-    }
+    private static Task<OutboxMessage> WaitForMessageAsync(
+        IdentityDbContext db, Guid id, Func<OutboxMessage, bool> predicate, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, token),
+            predicate,
+            $"outbox message {id} matches the expected state",
+            cancellationToken: cancellationToken);
 
     private sealed class RecoveryFactory(
         string connectionString, string keyDirectory, string certificatePath, IEmailSender sender)

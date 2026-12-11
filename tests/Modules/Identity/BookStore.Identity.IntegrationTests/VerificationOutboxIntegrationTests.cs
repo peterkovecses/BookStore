@@ -57,17 +57,12 @@ public sealed class VerificationOutboxIntegrationTests(IdentityFactory factory)
             emptyMessages!.RootElement.GetProperty("total").GetInt32().Should().Be(0);
             using var resend = await client.PostAsJsonAsync(resendPath, new { Email = email }, cancellationToken);
             resend.StatusCode.Should().Be(HttpStatusCode.NoContent);
-            OutboxMessage? fresh;
-            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                deadline.CancelAfter(TimeSpan.FromSeconds(30));
-                do
-                {
-                    fresh = await db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
-                        item => item.Id != original.Id && item.EventType == VerificationRequestFactory.EventType, deadline.Token);
-                    if (fresh is null) await Task.Delay(100, deadline.Token);
-                } while (fresh is null);
-            }
+            var fresh = (await Polling.WaitUntilAsync(
+                token => db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
+                    item => item.Id != original.Id && item.EventType == VerificationRequestFactory.EventType, token),
+                message => message is not null,
+                "a fresh verification outbox message is queued",
+                cancellationToken: cancellationToken))!;
             await WaitForStatusAsync(db, fresh.Id, OutboxStatus.Completed, cancellationToken);
             using var messages = await mailpit.GetFromJsonAsync<JsonDocument>("/api/v1/messages", cancellationToken);
             var id = messages!.RootElement.GetProperty("messages")[0].GetProperty("ID").GetString();
@@ -100,29 +95,16 @@ public sealed class VerificationOutboxIntegrationTests(IdentityFactory factory)
         }
     }
 
-    private static async Task<OutboxMessage> WaitForDeferralAsync(IdentityDbContext db, Guid id, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        while (true)
-        {
-            var value = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, deadline.Token);
-            if (value.Status == OutboxStatus.Pending && value.NextAttemptAt is not null)
-            {
-                return value;
-            }
+    private static Task<OutboxMessage> WaitForDeferralAsync(IdentityDbContext db, Guid id, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, token),
+            message => message.Status == OutboxStatus.Pending && message.NextAttemptAt is not null,
+            $"outbox message {id} is deferred",
+            cancellationToken: cancellationToken);
 
-            await Task.Delay(50, deadline.Token);
-        }
-    }
-
-    private static async Task WaitForStatusAsync(IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        while (!await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, deadline.Token))
-        {
-            await Task.Delay(100, deadline.Token);
-        }
-    }
+    private static Task WaitForStatusAsync(IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, token),
+            $"outbox message {id} is {status}",
+            cancellationToken: cancellationToken);
 }

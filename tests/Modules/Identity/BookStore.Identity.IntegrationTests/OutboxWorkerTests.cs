@@ -78,11 +78,11 @@ public class OutboxWorkerTests(IdentityFactory factory)
         await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         var callsWhileBlocked = control.Calls;
         control.Release.TrySetResult();
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (!await isolated.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == message.Id && item.Status == OutboxStatus.Completed, deadline.Token))
-                await Task.Delay(50, deadline.Token);
-        }
+        await Polling.WaitUntilAsync(
+            cancellationToken => isolated.OutboxMessages.AsNoTracking()
+                .AnyAsync(item => item.Id == message.Id && item.Status == OutboxStatus.Completed, cancellationToken),
+            $"outbox message {message.Id} is completed in the snapshot database",
+            cancellationToken: TestContext.Current.CancellationToken);
         await Task.WhenAll(first.StopAsync(TestContext.Current.CancellationToken), second.StopAsync(TestContext.Current.CancellationToken));
         first.Dispose();
         second.Dispose();
@@ -135,15 +135,11 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Act
         await sut.StartAsync(TestContext.Current.CancellationToken);
         var completed = await WaitForStatusAsync(ready.Id, OutboxStatus.Completed);
-        OutboxMessage actual;
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            do
-            {
-                await Task.Delay(50, deadline.Token);
-                actual = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == deferred.Id, deadline.Token);
-            } while (actual.NextAttemptAt is null);
-        }
+        var actual = await Polling.WaitUntilAsync(
+            cancellationToken => db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == deferred.Id, cancellationToken),
+            message => message.NextAttemptAt is not null,
+            $"outbox message {deferred.Id} is deferred",
+            cancellationToken: TestContext.Current.CancellationToken);
         await sut.StopAsync(TestContext.Current.CancellationToken);
         sut.Dispose();
 
@@ -179,15 +175,11 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Act
         await sut.StartAsync(TestContext.Current.CancellationToken);
         var completed = await WaitForStatusAsync(unrelated.Id, OutboxStatus.Completed);
-        OutboxMessage actual;
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            do
-            {
-                await Task.Delay(50, deadline.Token);
-                actual = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == dependent.Id, deadline.Token);
-            } while (actual.NextAttemptAt is null);
-        }
+        var actual = await Polling.WaitUntilAsync(
+            cancellationToken => db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == dependent.Id, cancellationToken),
+            message => message.NextAttemptAt is not null,
+            $"outbox message {dependent.Id} is deferred",
+            cancellationToken: TestContext.Current.CancellationToken);
         await sut.StopAsync(TestContext.Current.CancellationToken);
         sut.Dispose();
 
@@ -216,11 +208,10 @@ public class OutboxWorkerTests(IdentityFactory factory)
 
         // Act
         await sut.StartAsync(TestContext.Current.CancellationToken);
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (control.Logs.Count(entry => entry.Contains("preflight deferred", StringComparison.Ordinal)) < 3)
-                await Task.Delay(50, deadline.Token);
-        }
+        await Polling.WaitUntilAsync(
+            () => control.Logs.Count(entry => entry.Contains("preflight deferred", StringComparison.Ordinal)) >= 3,
+            "the preflight has deferred three times",
+            cancellationToken: TestContext.Current.CancellationToken);
         await sut.StopAsync(TestContext.Current.CancellationToken);
         var actual = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id, TestContext.Current.CancellationToken);
         sut.Dispose();
@@ -290,11 +281,10 @@ public class OutboxWorkerTests(IdentityFactory factory)
 
         // Act
         await Task.WhenAll(first.StartAsync(TestContext.Current.CancellationToken), second.StartAsync(TestContext.Current.CancellationToken));
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == old.Id, deadline.Token))
-                await Task.Delay(50, deadline.Token);
-        }
+        await Polling.WaitUntilAsync(
+            async cancellationToken => !await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == old.Id, cancellationToken),
+            $"completed outbox message {old.Id} is cleaned up",
+            cancellationToken: TestContext.Current.CancellationToken);
         await Task.WhenAll(first.StopAsync(TestContext.Current.CancellationToken), second.StopAsync(TestContext.Current.CancellationToken));
         var actual = await db.OutboxMessages.AsNoTracking().Select(item => item.Id).ToListAsync(TestContext.Current.CancellationToken);
         first.Dispose();
@@ -321,11 +311,10 @@ public class OutboxWorkerTests(IdentityFactory factory)
 
         // Act
         await sut.StartAsync(TestContext.Current.CancellationToken);
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == old.Id, deadline.Token))
-                await Task.Delay(50, deadline.Token);
-        }
+        await Polling.WaitUntilAsync(
+            async cancellationToken => !await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == old.Id, cancellationToken),
+            $"completed outbox message {old.Id} is cleaned up",
+            cancellationToken: TestContext.Current.CancellationToken);
         await sut.StopAsync(TestContext.Current.CancellationToken);
         sut.Dispose();
 
@@ -581,10 +570,10 @@ public class OutboxWorkerTests(IdentityFactory factory)
             await scope.ServiceProvider.GetRequiredService<IdentityOutboxStore>()
                 .ReplayAsync(message.Id, "test-operator", TestContext.Current.CancellationToken);
         }
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (Volatile.Read(ref control.Calls) < 2) await Task.Delay(50, deadline.Token);
-        }
+        await Polling.WaitUntilAsync(
+            () => Volatile.Read(ref control.Calls) >= 2,
+            "the handler has been called twice",
+            cancellationToken: TestContext.Current.CancellationToken);
         var actual = await WaitForStatusAsync(message.Id, OutboxStatus.Completed);
         await sut.StopAsync(TestContext.Current.CancellationToken);
         sut.Dispose();
@@ -619,10 +608,10 @@ public class OutboxWorkerTests(IdentityFactory factory)
 
         // Act
         await sut.StartAsync(TestContext.Current.CancellationToken);
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (Volatile.Read(ref control.Calls) < 2) await Task.Delay(50, deadline.Token);
-        }
+        await Polling.WaitUntilAsync(
+            () => Volatile.Read(ref control.Calls) >= 2,
+            "the handler has been called twice",
+            cancellationToken: TestContext.Current.CancellationToken);
         var processing = await db.OutboxMessages.AsNoTracking().CountAsync(item => item.Status == OutboxStatus.Processing, TestContext.Current.CancellationToken);
         var pending = await db.OutboxMessages.AsNoTracking().CountAsync(item => item.Status == OutboxStatus.Pending, TestContext.Current.CancellationToken);
         control.Release.TrySetResult();
@@ -697,22 +686,17 @@ public class OutboxWorkerTests(IdentityFactory factory)
         return provider;
     }
 
-    private async Task<OutboxMessage> WaitForStatusAsync(Guid id, OutboxStatus status)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        while (true)
-        {
-            using var scope = Factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            var message = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, deadline.Token);
-            if (message.Status == status)
+    private Task<OutboxMessage> WaitForStatusAsync(Guid id, OutboxStatus status) =>
+        Polling.WaitUntilAsync(async cancellationToken =>
             {
-                return message;
-            }
+                using var scope = Factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
 
-            await Task.Delay(50, deadline.Token);
-        }
-    }
+                return await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, cancellationToken);
+            },
+            message => message.Status == status,
+            $"outbox message {id} is {status}",
+            cancellationToken: TestContext.Current.CancellationToken);
 
     private static OutboxMessage Message(TestEvent? value = null, string eventType = "test.event.v1", string? payload = null) => new()
     {
