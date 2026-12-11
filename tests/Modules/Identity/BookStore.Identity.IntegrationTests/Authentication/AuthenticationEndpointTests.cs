@@ -1,7 +1,8 @@
 namespace BookStore.Identity.IntegrationTests.Authentication;
 
 [Collection("Identity Integration")]
-public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public sealed class AuthenticationEndpointTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     private const string Origin = "https://ui.example.test";
     private const string Password = "Password1!";
@@ -32,7 +33,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
             ValidateLifetime = true,
             ClockSkew = TimeSpan.Zero
         }, out _);
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var stored = await context.RefreshTokens.SingleAsync(item => item.Hash == Hash(token), TestContext.Current.CancellationToken);
 
@@ -44,7 +45,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
         cookie.Should().Contain("httponly").And.Contain("secure").And.Contain("samesite=strict")
             .And.Contain("path=/api/identity");
         stored.Hash.Should().NotBe(token);
-        string.Join('\n', factory.Logs.Messages).Should().NotContain(token).And.NotContain(Password).And.NotContain(access.AccessToken);
+        string.Join('\n', Factory.Logs.Messages).Should().NotContain(token).And.NotContain(Password).And.NotContain(access.AccessToken);
     }
 
     [Fact]
@@ -70,7 +71,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
     {
         // Arrange
         var email = await CreateUserAsync(confirmed: false);
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = (await users.FindByEmailAsync(email))!;
         var confirmation = await users.GenerateEmailConfirmationTokenAsync(user);
@@ -95,7 +96,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
         // Arrange
         var email = await CreateUserAsync(confirmed: true);
         using var sut = CreateClient();
-        await using var secondHost = factory.WithWebHostBuilder(_ => { });
+        await using var secondHost = Factory.WithWebHostBuilder(_ => { });
         using var secondClient = secondHost.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"),
@@ -107,7 +108,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
 
         // Act
         using var locked = await SendAsync(sut, LoginPath, new { Email = email, Password });
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = (await users.FindByEmailAsync(email))!;
         (await users.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddMinutes(-1))).Succeeded.Should().BeTrue();
@@ -126,7 +127,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
         using var sut = CreateClient();
         using var login = await SendAsync(sut, LoginPath, new { Email = email, Password });
         var token = CookieValue(login);
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var stored = await context.RefreshTokens.SingleAsync(item => item.Hash == Hash(token), TestContext.Current.CancellationToken);
         const string expiredToken = "expired-refresh-token-material-000000000000";
@@ -171,7 +172,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
     public async Task Login_WhenNetworkLimitIsExceeded_ShouldThrottle()
     {
         // Arrange
-        await using var configured = factory.WithWebHostBuilder(builder =>
+        await using var configured = Factory.WithWebHostBuilder(builder =>
             builder.UseSetting("Identity:Authentication:LoginPermitLimit", "1"));
         using var sut = configured.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -219,7 +220,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
         // Arrange
         var email = await CreateUserAsync(confirmed: true);
         using var sut = CreateClient();
-        await using var secondHost = factory.WithWebHostBuilder(_ => { });
+        await using var secondHost = Factory.WithWebHostBuilder(_ => { });
         using var secondClient = secondHost.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"),
@@ -267,7 +268,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
     {
         // Arrange
         var email = await CreateUserAsync(confirmed: true);
-        await using var configured = factory.WithWebHostBuilder(builder =>
+        await using var configured = Factory.WithWebHostBuilder(builder =>
             builder.UseSetting("Identity:Authentication:CookieSameSite", "None"));
         using var sut = configured.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -356,7 +357,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
         actual.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse();
         actual.Headers.Contains("Access-Control-Allow-Credentials").Should().BeFalse();
     }
-    private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
+    private HttpClient CreateClient() => Factory.CreateClient(new WebApplicationFactoryClientOptions
     {
         BaseAddress = new Uri("https://localhost"),
         HandleCookies = false
@@ -364,7 +365,7 @@ public sealed class AuthenticationEndpointTests(IdentityFactory factory) : IClas
 
     private async Task<string> CreateUserAsync(bool confirmed)
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var email = $"{Guid.NewGuid():N}@example.com";
         var user = new ApplicationUser

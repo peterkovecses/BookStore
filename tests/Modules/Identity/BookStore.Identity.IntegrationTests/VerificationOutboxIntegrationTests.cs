@@ -1,8 +1,8 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplicationFactory factory)
-    : IClassFixture<IdentityOutboxTestApplicationFactory>
+public sealed class VerificationOutboxIntegrationTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenVerificationExpiresAndIsResent_ShouldDeliverFreshLinkAndConfirmAccount()
@@ -13,10 +13,16 @@ public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplica
         const string confirmationPath = "/api/identity/verification/confirmation";
         var cancellationToken = TestContext.Current.CancellationToken;
         var email = $"{Guid.NewGuid():N}@example.com";
-        using var client = factory.CreateClient();
-        using var scope = factory.Services.CreateScope();
+        var clock = new AdjustableTimeProvider();
+        await using var host = Factory.WithMailpitDelivery(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        }));
+        using var client = host.CreateClient();
+        using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        using var mailpit = new HttpClient { BaseAddress = factory.MailpitAddress };
+        using var mailpit = new HttpClient { BaseAddress = Factory.MailpitAddress };
         using var registration = await client.PostAsJsonAsync(registrationPath, new RegistrationRequest
         {
             Email = email,
@@ -27,10 +33,10 @@ public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplica
         registration.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var user = await db.Users.SingleAsync(item => item.Email == email, cancellationToken);
         var original = await db.OutboxMessages.SingleAsync(cancellationToken);
-        var circuit = factory.Services.GetRequiredService<IEmailDispatchAvailability>();
+        var circuit = host.Services.GetRequiredService<IEmailDispatchAvailability>();
         circuit.GetType().GetMethod("Complete")!.Invoke(circuit, [false, true, false]);
         circuit.GetAvailability().IsAvailable.Should().BeFalse();
-        var worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(factory.Services);
+        var worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(host.Services);
 
         try
         {
@@ -44,29 +50,22 @@ public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplica
             await worker.StopAsync(cancellationToken);
             worker.Dispose();
             var originalEvent = JsonSerializer.Deserialize<VerificationEmailRequested>(original.Payload)!;
-            var remaining = originalEvent.ExpiresAt.AddSeconds(1) - DateTimeOffset.UtcNow;
-            if (remaining > TimeSpan.Zero)
-            {
-                await Task.Delay(remaining, cancellationToken);
-            }
-            worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(factory.Services);
+            clock.Advance(originalEvent.ExpiresAt.AddSeconds(1) - clock.GetUtcNow());
+            await db.OutboxMessages.Where(item => item.Id == original.Id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.NextAttemptAt, (DateTimeOffset?)null), cancellationToken);
+            worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(host.Services);
             await worker.StartAsync(cancellationToken);
             await WaitForStatusAsync(db, original.Id, OutboxStatus.Expired, cancellationToken);
             using var emptyMessages = await mailpit.GetFromJsonAsync<JsonDocument>("/api/v1/messages", cancellationToken);
             emptyMessages!.RootElement.GetProperty("total").GetInt32().Should().Be(0);
             using var resend = await client.PostAsJsonAsync(resendPath, new { Email = email }, cancellationToken);
             resend.StatusCode.Should().Be(HttpStatusCode.NoContent);
-            OutboxMessage? fresh;
-            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                deadline.CancelAfter(TimeSpan.FromSeconds(30));
-                do
-                {
-                    fresh = await db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
-                        item => item.Id != original.Id && item.EventType == VerificationRequestFactory.EventType, deadline.Token);
-                    if (fresh is null) await Task.Delay(100, deadline.Token);
-                } while (fresh is null);
-            }
+            var fresh = (await Polling.WaitUntilAsync(
+                token => db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
+                    item => item.Id != original.Id && item.EventType == VerificationRequestFactory.EventType, token),
+                message => message is not null,
+                "a fresh verification outbox message is queued",
+                cancellationToken: cancellationToken))!;
             await WaitForStatusAsync(db, fresh.Id, OutboxStatus.Completed, cancellationToken);
             using var messages = await mailpit.GetFromJsonAsync<JsonDocument>("/api/v1/messages", cancellationToken);
             var id = messages!.RootElement.GetProperty("messages")[0].GetProperty("ID").GetString();
@@ -99,29 +98,16 @@ public sealed class VerificationOutboxIntegrationTests(IdentityOutboxTestApplica
         }
     }
 
-    private static async Task<OutboxMessage> WaitForDeferralAsync(IdentityDbContext db, Guid id, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        while (true)
-        {
-            var value = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, deadline.Token);
-            if (value.Status == OutboxStatus.Pending && value.NextAttemptAt is not null)
-            {
-                return value;
-            }
+    private static Task<OutboxMessage> WaitForDeferralAsync(IdentityDbContext db, Guid id, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, token),
+            message => message.Status == OutboxStatus.Pending && message.NextAttemptAt is not null,
+            $"outbox message {id} is deferred",
+            cancellationToken: cancellationToken);
 
-            await Task.Delay(50, deadline.Token);
-        }
-    }
-
-    private static async Task WaitForStatusAsync(IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        while (!await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, deadline.Token))
-        {
-            await Task.Delay(100, deadline.Token);
-        }
-    }
+    private static Task WaitForStatusAsync(IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, token),
+            $"outbox message {id} is {status}",
+            cancellationToken: cancellationToken);
 }

@@ -1,3 +1,4 @@
+global using System.Collections;
 global using System.Data;
 global using System.Data.Common;
 global using System.Globalization;
@@ -7,6 +8,8 @@ global using System.Security.Claims;
 global using System.Security.Cryptography;
 global using System.Security.Cryptography.X509Certificates;
 global using System.Text;
+global using System.Text.Json;
+global using System.Text.Json.Serialization;
 global using BookStore.Common.Pagination;
 global using BookStore.Testing.Common.Integration.Auth;
 global using Kovecses.Result;

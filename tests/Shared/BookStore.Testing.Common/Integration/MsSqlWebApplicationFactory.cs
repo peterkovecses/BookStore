@@ -10,7 +10,7 @@ public abstract class MsSqlWebApplicationFactory<TMarker, TDbContext> : BaseWebA
     where TMarker : class
     where TDbContext : DbContext
 {
-    private readonly MsSqlContainer _dbContainer = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest")
+    private readonly MsSqlContainer _dbContainer = new MsSqlBuilder(ContainerImages.MsSql)
         .Build();
 
     private DbConnection _dbConnection = null!;
@@ -26,9 +26,12 @@ public abstract class MsSqlWebApplicationFactory<TMarker, TDbContext> : BaseWebA
     }
 
     /// <summary>
-    /// Configure the database context. Concrete implementations should override this.
+    /// Configure the database context. Override when the application's own registration does not use the
+    /// <c>BookStoreDb</c> connection string that this factory points at the container.
     /// </summary>
-    protected abstract void ConfigureDatabase(IServiceCollection services);
+    protected virtual void ConfigureDatabase(IServiceCollection services)
+    {
+    }
 
     /// <summary>
     /// Gets the database connection string from the container.
@@ -79,17 +82,24 @@ public abstract class MsSqlWebApplicationFactory<TMarker, TDbContext> : BaseWebA
     /// </summary>
     public override async ValueTask DisposeAsync()
     {
-        if (_dbConnection is not null)
+        try
         {
-            if (_dbConnection.State == ConnectionState.Open)
-            {
-                await _dbConnection.CloseAsync();
-            }
-            _dbConnection.Dispose();
+            await base.DisposeAsync();
         }
-
-        await _dbContainer.DisposeAsync();
-        await base.DisposeAsync();
+        finally
+        {
+            try
+            {
+                if (_dbConnection is not null)
+                {
+                    await _dbConnection.DisposeAsync();
+                }
+            }
+            finally
+            {
+                await _dbContainer.DisposeAsync();
+            }
+        }
     }
 
     private async Task InitializeRespawnerAsync()
@@ -99,7 +109,8 @@ public abstract class MsSqlWebApplicationFactory<TMarker, TDbContext> : BaseWebA
             _dbConnection,
             new RespawnerOptions
             {
-                DbAdapter = DbAdapter.SqlServer
+                DbAdapter = DbAdapter.SqlServer,
+                TablesToIgnore = [new Respawn.Graph.Table("__EFMigrationsHistory")]
             });
     }
 }

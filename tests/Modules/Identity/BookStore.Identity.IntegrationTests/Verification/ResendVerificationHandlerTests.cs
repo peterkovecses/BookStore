@@ -1,13 +1,14 @@
 namespace BookStore.Identity.IntegrationTests.Verification;
 
 [Collection("Identity Integration")]
-public class ResendVerificationHandlerTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class ResendVerificationHandlerTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task EnqueueAsync_WhenOutboxInsertFails_ShouldRollBackCooldown()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var store = scope.ServiceProvider.GetRequiredService<IEmailRequestCooldownStore>();
         var id = Guid.NewGuid();
@@ -38,7 +39,7 @@ public class ResendVerificationHandlerTests(IdentityFactory factory) : IClassFix
         await act.Should().ThrowAsync<DbUpdateException>();
 
         // Assert
-        using var verificationScope = factory.Services.CreateScope();
+        using var verificationScope = Factory.Services.CreateScope();
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email.ToUpperInvariant())));
         (await verification.VerificationResendCooldowns.AnyAsync(item => item.EmailHash == hash,
@@ -49,7 +50,7 @@ public class ResendVerificationHandlerTests(IdentityFactory factory) : IClassFix
     public async Task HandleAsync_WhenAccountStatesDiffer_ShouldQueueSameProtectedRequestForEach()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var protection = scope.ServiceProvider.GetRequiredService<IDataProtectionProvider>();
@@ -93,7 +94,7 @@ public class ResendVerificationHandlerTests(IdentityFactory factory) : IClassFix
     public async Task PublishAsync_WhenAccountStatesDiffer_ShouldQueueEmailOnlyForUnconfirmedUser()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var protection = scope.ServiceProvider.GetRequiredService<IDataProtectionProvider>();

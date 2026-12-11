@@ -1,7 +1,8 @@
 namespace BookStore.Identity.IntegrationTests.Verification;
 
 [Collection("Identity Integration")]
-public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     private const string ConfirmationPath = "/api/identity/verification/confirmation";
     private const string ResendPath = "/api/identity/verification/resend";
@@ -237,10 +238,12 @@ public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory
     public async Task Confirm_WhenIdentityTokenHasExpired_ShouldRejectAndLeaveAccountUnconfirmed()
     {
         // Arrange
+        const string expiringTokenLifetime = "00:00:00.050";
+        const int expiryWaitMilliseconds = 100;
         await using var configuredFactory = CreateFactory(
             confirmationPermitLimit: 100,
             resendPermitLimit: 100,
-            tokenLifetime: "00:00:01");
+            tokenLifetime: expiringTokenLifetime);
         using var sut = configuredFactory.CreateClient();
         using var scope = configuredFactory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -250,7 +253,9 @@ public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory
         (await users.CreateAsync(user, Password)).Succeeded.Should().BeTrue();
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
         var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        // ASP.NET Core Identity validates token lifespans against the system clock, not the injected TimeProvider,
+        // so a short real wait past the token lifetime is the only way to observe an expired token.
+        await Task.Delay(TimeSpan.FromMilliseconds(expiryWaitMilliseconds), TestContext.Current.CancellationToken);
 
         // Act
         using var actual = await sut.PostAsJsonAsync(ConfirmationPath, new { UserId = user.Id, Token = encodedToken },
@@ -294,7 +299,7 @@ public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory
     }
 
     private WebApplicationFactory<Program> CreateFactory(int confirmationPermitLimit, int resendPermitLimit, string tokenLifetime = "1.00:00:00", TimeProvider? clock = null) =>
-        factory.WithWebHostBuilder(builder =>
+        Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Identity:Verification:TokenLifetime", tokenLifetime);
             builder.UseSetting("Identity:Verification:RateLimiting:Confirmation:PermitLimit", confirmationPermitLimit.ToString());

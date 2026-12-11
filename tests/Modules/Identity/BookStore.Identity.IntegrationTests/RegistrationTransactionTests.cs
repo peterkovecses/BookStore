@@ -1,7 +1,8 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public class RegistrationTransactionTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class RegistrationTransactionTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     private const string FirstName = "Jane";
     private const string LastName = "Doe";
@@ -13,7 +14,7 @@ public class RegistrationTransactionTests(IdentityFactory factory) : IClassFixtu
         // Arrange
         var email = $"{Guid.NewGuid()}@example.com";
         var userId = Guid.NewGuid().ToString();
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var identityContext = scope.ServiceProvider.GetRequiredService<IIdentityDbContext>();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -42,7 +43,7 @@ public class RegistrationTransactionTests(IdentityFactory factory) : IClassFixtu
         actual.Should().BeSuccess();
         observedTransaction.Should().BeTrue();
         userVisibleInTransaction.Should().BeTrue();
-        using var verificationScope = factory.Services.CreateScope();
+        using var verificationScope = Factory.Services.CreateScope();
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await verification.Users.AsNoTracking()
             .AnyAsync(user => user.Id == userId, TestContext.Current.CancellationToken)).Should().BeTrue();
@@ -131,7 +132,7 @@ public class RegistrationTransactionTests(IdentityFactory factory) : IClassFixtu
         const string failureMessage = "Verification request creation failed.";
         var email = $"{Guid.NewGuid()}@example.com";
         var userId = Guid.NewGuid().ToString();
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var identityContext = scope.ServiceProvider.GetRequiredService<IIdentityDbContext>();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -160,7 +161,7 @@ public class RegistrationTransactionTests(IdentityFactory factory) : IClassFixtu
         await act.Should().ThrowAsync<InvalidOperationException>();
         observedTransaction.Should().BeTrue();
         userVisibleInTransaction.Should().BeTrue();
-        using var verificationScope = factory.Services.CreateScope();
+        using var verificationScope = Factory.Services.CreateScope();
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await verification.Users.AsNoTracking()
             .AnyAsync(user => user.Id == userId, TestContext.Current.CancellationToken)).Should().BeFalse();
@@ -246,7 +247,7 @@ public class RegistrationTransactionTests(IdentityFactory factory) : IClassFixtu
     }
 
     private WebApplicationFactory<Program> CreateFactoryWithUserValidation(IUserValidator<ApplicationUser> validator) =>
-        factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        Factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             services.RemoveAll<IUserValidator<ApplicationUser>>();
             services.AddScoped(_ => validator);
@@ -254,11 +255,11 @@ public class RegistrationTransactionTests(IdentityFactory factory) : IClassFixtu
 
     private WebApplicationFactory<Program> CreateFactoryWithRetryEnabled()
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var connectionString = scope.ServiceProvider.GetRequiredService<IdentityDbContext>()
             .Database.GetConnectionString()!;
 
-        return factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        return Factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddDbContext<IdentityDbContext>(options => options.UseSqlServer(
                 connectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "identity").EnableRetryOnFailure()))));

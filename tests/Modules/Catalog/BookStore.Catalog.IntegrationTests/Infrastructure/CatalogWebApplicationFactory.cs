@@ -2,7 +2,7 @@ namespace BookStore.Catalog.IntegrationTests.Infrastructure;
 
 public class CatalogWebApplicationFactory : MsSqlWebApplicationFactory<Program, DbContext>
 {
-    private readonly AzuriteContainer _azuriteContainer = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:3.35.0")
+    private readonly AzuriteContainer _azuriteContainer = new AzuriteBuilder(ContainerImages.Azurite)
         .Build();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -69,7 +69,13 @@ public class CatalogWebApplicationFactory : MsSqlWebApplicationFactory<Program, 
 
     public override async ValueTask DisposeAsync()
     {
-        await base.DisposeAsync();
-        await _azuriteContainer.DisposeAsync();
+        try
+        {
+            await base.DisposeAsync();
+        }
+        finally
+        {
+            await _azuriteContainer.DisposeAsync();
+        }
     }
 }

@@ -2,6 +2,9 @@ namespace BookStore.UI.UnitTests.Features.Authentication.Registration;
 
 public sealed class RegistrationFormTests : BunitTestContext
 {
+    private const string WeakPassword = "weak";
+    private const string RegistrationUnavailableMessage = "Registration is unavailable. Please try again.";
+
     [Theory]
     [InlineData("")]
     [InlineData("Different1!")]
@@ -40,38 +43,63 @@ public sealed class RegistrationFormTests : BunitTestContext
         handler.PostCount.Should().Be(0);
     }
 
-    [Theory]
-    [InlineData(HttpStatusCode.NoContent)]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public void Submit_WhenPolicyIsUnavailable_ShouldUseServerAndClearPasswords(HttpStatusCode registrationStatus)
+    [Fact]
+    public void Submit_WhenPolicyIsUnavailableAndServerAccepts_ShouldShowPendingAndClearPasswords()
     {
         // Arrange
         var handler = new Handler(request => request.Method == HttpMethod.Get
             ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-            : RegistrationResponse(registrationStatus));
+            : RegistrationResponse(HttpStatusCode.NoContent));
         var sut = RenderForm(handler);
-        FillForm(sut, "weak", "weak");
+        FillForm(sut, WeakPassword, WeakPassword);
+        var model = BoundModel(sut);
 
         // Act
         sut.Find("form").Submit();
 
         // Assert
-        handler.PostCount.Should().Be(1);
-        handler.Body.Should().NotContain("confirmPassword");
-        sut.Markup.Should().NotContain("Password policy could not");
-        var model = (RegistrationModel)typeof(Register).GetField("_model", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(sut.Instance)!;
+        AssertSentWithoutConfirmation(handler);
+        sut.Find("h1").TextContent.Should().Be("Check your email");
+        sut.FindAll("[role=alert]").Should().BeEmpty();
         model.Password.Should().BeEmpty();
         model.ConfirmPassword.Should().BeEmpty();
-        if (registrationStatus != HttpStatusCode.NoContent)
-        {
-            sut.Find("#password").GetAttribute("value").Should().BeEmpty();
-            sut.Find("#confirmPassword").GetAttribute("value").Should().BeEmpty();
-        }
-        if (registrationStatus == HttpStatusCode.BadRequest)
-        {
-            sut.Find("#password-errors").TextContent.Should().Contain("Server rejected password");
-        }
+    }
+
+    [Fact]
+    public void Submit_WhenPolicyIsUnavailableAndServerRejectsPassword_ShouldShowServerErrorAndClearPasswords()
+    {
+        // Arrange
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : RegistrationResponse(HttpStatusCode.BadRequest));
+        var sut = RenderForm(handler);
+        FillForm(sut, WeakPassword, WeakPassword);
+
+        // Act
+        sut.Find("form").Submit();
+
+        // Assert
+        AssertSentWithoutConfirmation(handler);
+        sut.Find("#password-errors").TextContent.Should().Contain("Server rejected password");
+        sut.FindAll("[role=alert]").Should().BeEmpty();
+        AssertPasswordsCleared(sut);
+    }
+
+    [Fact]
+    public void Submit_WhenPolicyAndRegistrationAreUnavailable_ShouldShowUnavailableErrorAndClearPasswords()
+    {
+        // Arrange
+        var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var sut = RenderForm(handler);
+        FillForm(sut, WeakPassword, WeakPassword);
+
+        // Act
+        sut.Find("form").Submit();
+
+        // Assert
+        AssertSentWithoutConfirmation(handler);
+        sut.Find("[role=alert]").TextContent.Should().Be(RegistrationUnavailableMessage);
+        AssertPasswordsCleared(sut);
     }
 
     [Fact]
@@ -95,7 +123,7 @@ public sealed class RegistrationFormTests : BunitTestContext
 
         // Assert
         handler.PostCount.Should().Be(1);
-        sut.Markup.Should().Contain("Check your email");
+        sut.Find("h1").TextContent.Should().Be("Check your email");
     }
 
     [Fact]
@@ -117,7 +145,7 @@ public sealed class RegistrationFormTests : BunitTestContext
 
         // Assert
         handler.PostCount.Should().Be(1);
-        sut.Markup.Should().Contain("Check your email");
+        sut.Find("h1").TextContent.Should().Be("Check your email");
     }
 
     [Fact]
@@ -134,9 +162,8 @@ public sealed class RegistrationFormTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Find("#password").GetAttribute("value").Should().BeEmpty();
-        sut.Find("#confirmPassword").GetAttribute("value").Should().BeEmpty();
-        sut.Markup.Should().Contain("Registration is unavailable");
+        AssertPasswordsCleared(sut);
+        sut.Find("[role=alert]").TextContent.Should().Be(RegistrationUnavailableMessage);
     }
 
     [Fact]
@@ -160,6 +187,21 @@ public sealed class RegistrationFormTests : BunitTestContext
         Services.AddSingleton(provider => new PasswordPolicyClient(http, provider.GetRequiredService<ILogger<PasswordPolicyClient>>()));
 
         return RenderComponent<Register>();
+    }
+
+    private static RegistrationModel BoundModel(IRenderedComponent<Register> form) =>
+        (RegistrationModel)form.FindComponent<EditForm>().Instance.EditContext!.Model;
+
+    private static void AssertSentWithoutConfirmation(Handler handler)
+    {
+        handler.PostCount.Should().Be(1);
+        handler.Body.Should().NotContain("confirmPassword");
+    }
+
+    private static void AssertPasswordsCleared(IRenderedComponent<Register> form)
+    {
+        form.Find("#password").GetAttribute("value").Should().BeEmpty();
+        form.Find("#confirmPassword").GetAttribute("value").Should().BeEmpty();
     }
 
     private static void FillForm(IRenderedComponent<Register> form, string password, string confirmation)

@@ -1,20 +1,20 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class OutboxStoreTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ClaimAsync_WhenTwoWorkersCompete_ShouldClaimEachRecordOnce()
     {
         // Arrange
         const int count = 8;
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         db.OutboxMessages.AddRange(Enumerable.Range(0, count).Select(_ => Message()));
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        using var firstScope = factory.Services.CreateScope();
-        using var secondScope = factory.Services.CreateScope();
+        using var firstScope = Factory.Services.CreateScope();
+        using var secondScope = Factory.Services.CreateScope();
         var first = firstScope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
         var second = secondScope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
         var options = new OutboxOptions();
@@ -31,14 +31,13 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task ClaimAsync_WhenLeaseExpires_ShouldFenceStaleOwnerAndRecover()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        using var firstScope = factory.Services.CreateScope();
-        using var secondScope = factory.Services.CreateScope();
+        using var firstScope = Factory.Services.CreateScope();
+        using var secondScope = Factory.Services.CreateScope();
         var first = firstScope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
         var second = secondScope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
         var options = new OutboxOptions();
@@ -66,9 +65,8 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task FailAsync_WhenAttemptsExhausted_ShouldAllowReplayWithStableIdentity()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -97,9 +95,8 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task CleanupAsync_WhenRecordsHaveDifferentStates_ShouldDeleteOnlyOldCompleted()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var old = Message();
         old.Status = OutboxStatus.Completed;
         old.CompletedAt = DateTimeOffset.UtcNow.AddDays(-8);
@@ -124,7 +121,7 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task ClaimAsync_WhenReadCommittedSnapshotIsEnabled_ShouldAvoidDuplicateClaims()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var databaseName = $"outbox_{Guid.NewGuid():N}";
         await using (var connection = new SqlConnection(db.Database.GetConnectionString()))
@@ -160,9 +157,8 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task ClaimAsync_WhenExpiredClaimHasExhaustedAttempts_ShouldBecomeFailed()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         message.Status = OutboxStatus.Processing;
         message.AttemptCount = 1;
@@ -187,9 +183,8 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task FailAsync_WhenRetryIsDelayed_ShouldPersistAttemptsAcrossStoreInstances()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -197,7 +192,7 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
         var options = new OutboxOptions { MaxAttempts = 2 };
         var claim = (await first.ClaimAsync(1, options, TestContext.Current.CancellationToken)).Single();
         await first.FailAsync(claim, "TestFailure", TimeSpan.FromMinutes(1), options.MaxAttempts, TestContext.Current.CancellationToken);
-        using var nextScope = factory.Services.CreateScope();
+        using var nextScope = Factory.Services.CreateScope();
         var second = nextScope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
 
         // Act
@@ -221,17 +216,18 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task RenewAsync_WhenClaimIsCurrent_ShouldExtendLeaseAndRejectStaleToken()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         var sut = scope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
         var options = new OutboxOptions();
         var claim = (await sut.ClaimAsync(1, options, TestContext.Current.CancellationToken)).Single();
+        await db.OutboxMessages.Where(item => item.Id == message.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(
+                item => item.LeaseExpiresAt, item => item.LeaseExpiresAt!.Value.AddMinutes(-1)), TestContext.Current.CancellationToken);
         var before = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id, TestContext.Current.CancellationToken);
-        await Task.Delay(20, TestContext.Current.CancellationToken);
 
         // Act
         var renewed = await sut.RenewAsync(claim, options, TestContext.Current.CancellationToken);
@@ -248,9 +244,8 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task GetDiagnosticsAsync_WhenBacklogExists_ShouldReportStatusCountsAndOldestPending()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var pending = Message(DateTimeOffset.UtcNow.AddMinutes(-5));
         var failed = Message();
         failed.Status = OutboxStatus.Failed;
@@ -274,16 +269,15 @@ public class OutboxStoreTests(IdentityFactory factory) : IClassFixture<IdentityF
     public async Task CleanupAsync_WhenReplayRacesDeletion_ShouldNeverDeleteReplayedRecord()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
         message.Status = OutboxStatus.Completed;
         message.CompletedAt = DateTimeOffset.UtcNow.AddDays(-8);
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        using var replayScope = factory.Services.CreateScope();
-        using var cleanupScope = factory.Services.CreateScope();
+        using var replayScope = Factory.Services.CreateScope();
+        using var cleanupScope = Factory.Services.CreateScope();
         var replay = replayScope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
         var cleanup = cleanupScope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
 

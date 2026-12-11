@@ -1,13 +1,14 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public class SecondOutboxTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class SecondOutboxTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenAnotherModuleOwnsAnOutbox_ShouldProcessOnlyCommittedModuleEvents()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var identity = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await identity.Database.ExecuteSqlRawAsync("""
             IF SCHEMA_ID('testmodule') IS NULL EXEC('CREATE SCHEMA testmodule');
@@ -68,21 +69,20 @@ public class SecondOutboxTests(IdentityFactory factory) : IClassFixture<Identity
 
         // Act
         await Task.WhenAll(sut.StartAsync(TestContext.Current.CancellationToken), identityWorker.StartAsync(TestContext.Current.CancellationToken));
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (true)
+        await Polling.WaitUntilAsync(async cancellationToken =>
             {
                 await using var scope = provider.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<SecondContext>();
-                if (await db.Events.AnyAsync(item => item.Id == committed && item.Status == 2, deadline.Token)) break;
-                await Task.Delay(50, deadline.Token);
-            }
-        }
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (!await identity.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == identityId && item.Status == OutboxStatus.Completed, deadline.Token))
-                await Task.Delay(50, deadline.Token);
-        }
+
+                return await db.Events.AnyAsync(item => item.Id == committed && item.Status == 2, cancellationToken);
+            },
+            $"second module event {committed} is completed",
+            cancellationToken: TestContext.Current.CancellationToken);
+        await Polling.WaitUntilAsync(
+            cancellationToken => identity.OutboxMessages.AsNoTracking()
+                .AnyAsync(item => item.Id == identityId && item.Status == OutboxStatus.Completed, cancellationToken),
+            $"identity outbox message {identityId} is completed",
+            cancellationToken: TestContext.Current.CancellationToken);
         await Task.WhenAll(sut.StopAsync(TestContext.Current.CancellationToken), identityWorker.StopAsync(TestContext.Current.CancellationToken));
         await using var verifyScope = provider.CreateAsyncScope();
         var verification = verifyScope.ServiceProvider.GetRequiredService<SecondContext>();
@@ -95,11 +95,10 @@ public class SecondOutboxTests(IdentityFactory factory) : IClassFixture<Identity
             .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.CompletedAt, DateTimeOffset.UtcNow.AddDays(-8)), TestContext.Current.CancellationToken);
         var cleaner = ActivatorUtilities.CreateInstance<OutboxCleaner<SecondStore>>(provider);
         await cleaner.StartAsync(TestContext.Current.CancellationToken);
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-        {
-            while (await verification.Events.AnyAsync(item => item.Id == committed, deadline.Token))
-                await Task.Delay(50, deadline.Token);
-        }
+        await Polling.WaitUntilAsync(
+            async cancellationToken => !await verification.Events.AnyAsync(item => item.Id == committed, cancellationToken),
+            $"second module event {committed} is cleaned up",
+            cancellationToken: TestContext.Current.CancellationToken);
         await cleaner.StopAsync(TestContext.Current.CancellationToken);
         cleaner.Dispose();
 

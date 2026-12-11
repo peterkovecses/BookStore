@@ -1,7 +1,7 @@
 namespace BookStore.Identity.IntegrationTests.Verification;
 
 [Collection("Identity Integration")]
-public sealed class SharedKeyRingRecoveryTests
+public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenProducerRestartsAndDeliveryRetries_ShouldDecryptAndConfirmAcrossInstances()
@@ -11,14 +11,13 @@ public sealed class SharedKeyRingRecoveryTests
         const string confirmationPath = "/api/identity/verification/confirmation";
         const string certificatePassword = "test-only";
         var cancellationToken = TestContext.Current.CancellationToken;
-        var keyDirectory = Path.Combine(Directory.GetCurrentDirectory(), ".data-protection-keys", Guid.NewGuid().ToString("N"));
+        var keyDirectory = Path.Combine(Path.GetTempPath(), "bookstore-tests", "data-protection-keys", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(keyDirectory);
         var certificatePath = Path.Combine(keyDirectory, "test-certificate.pfx");
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest("CN=BookStore recovery test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         File.WriteAllBytes(certificatePath, certificate.Export(X509ContentType.Pkcs12, certificatePassword));
-        await using var database = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
         var sender = Substitute.For<IEmailSender>();
         var delivered = new TaskCompletionSource<EmailMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var accepted = new ConcurrentQueue<EmailMessage>();
@@ -36,14 +35,15 @@ public sealed class SharedKeyRingRecoveryTests
             return Task.CompletedTask;
         });
 
+        var connectionString = CreateIsolatedDatabaseConnectionString();
+
         try
         {
-            await database.StartAsync(cancellationToken);
             var email = $"{Guid.NewGuid():N}@example.com";
             Guid eventId;
             string userId;
             string persistedPayload;
-            await using (var producer = new RecoveryFactory(database.GetConnectionString(), keyDirectory, certificatePath, sender))
+            await using (var producer = new RecoveryFactory(connectionString, keyDirectory, certificatePath, sender))
             {
                 using var client = producer.CreateClient();
                 using var scope = producer.Services.CreateScope();
@@ -65,7 +65,7 @@ public sealed class SharedKeyRingRecoveryTests
             }
 
             // Act
-            await using (var retrying = new RecoveryFactory(database.GetConnectionString(), keyDirectory, certificatePath, sender))
+            await using (var retrying = new RecoveryFactory(connectionString, keyDirectory, certificatePath, sender))
             {
                 using var scope = retrying.Services.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -84,7 +84,7 @@ public sealed class SharedKeyRingRecoveryTests
                 }
             }
 
-            await using var recovering = new RecoveryFactory(database.GetConnectionString(), keyDirectory, certificatePath, sender);
+            await using var recovering = new RecoveryFactory(connectionString, keyDirectory, certificatePath, sender);
             using var recoveryScope = recovering.Services.CreateScope();
             var recoveryDb = recoveryScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             using var recoveryWorker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(recovering.Services);
@@ -127,29 +127,61 @@ public sealed class SharedKeyRingRecoveryTests
         }
         finally
         {
-            if (Directory.Exists(keyDirectory))
+            try
             {
-                Directory.Delete(keyDirectory, recursive: true);
+                await DropDatabaseAsync(connectionString);
+            }
+            finally
+            {
+                if (Directory.Exists(keyDirectory))
+                {
+                    Directory.Delete(keyDirectory, recursive: true);
+                }
             }
         }
     }
 
-    private static async Task<OutboxMessage> WaitForMessageAsync(
-        IdentityDbContext db, Guid id, Func<OutboxMessage, bool> predicate, CancellationToken cancellationToken)
+    private string CreateIsolatedDatabaseConnectionString()
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (true)
-        {
-            var message = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, deadline.Token);
-            if (predicate(message))
-            {
-                return message;
-            }
+        using var scope = factory.Services.CreateScope();
+        var sharedConnectionString = scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.GetConnectionString();
 
-            await Task.Delay(100, deadline.Token);
-        }
+        return new SqlConnectionStringBuilder(sharedConnectionString)
+        {
+            InitialCatalog = $"key_ring_recovery_{Guid.NewGuid():N}"
+        }.ConnectionString;
     }
+
+    private static async Task DropDatabaseAsync(string connectionString)
+    {
+        var builder = new SqlConnectionStringBuilder(connectionString);
+        var databaseName = builder.InitialCatalog;
+        builder.InitialCatalog = "master";
+        using (var pooled = new SqlConnection(connectionString))
+        {
+            SqlConnection.ClearPool(pooled);
+        }
+
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(CancellationToken.None);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @quoted nvarchar(258) = QUOTENAME(@name);
+            IF DB_ID(@name) IS NOT NULL
+                EXEC (N'ALTER DATABASE ' + @quoted + N' SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ' + @quoted + N';');
+            """;
+        command.Parameters.AddWithValue("@name", databaseName);
+        await command.ExecuteNonQueryAsync(CancellationToken.None);
+    }
+
+    private static Task<OutboxMessage> WaitForMessageAsync(
+        IdentityDbContext db, Guid id, Func<OutboxMessage, bool> predicate, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, token),
+            predicate,
+            $"outbox message {id} matches the expected state",
+            Polling.DeliveryTimeout,
+            cancellationToken);
 
     private sealed class RecoveryFactory(
         string connectionString, string keyDirectory, string certificatePath, IEmailSender sender)

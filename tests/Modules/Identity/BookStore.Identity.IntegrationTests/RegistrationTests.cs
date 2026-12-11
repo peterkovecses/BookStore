@@ -1,72 +1,8 @@
 namespace BookStore.Identity.IntegrationTests;
 
-public sealed class IdentityFactory : BaseWebApplicationFactory<Program>
-{
-    private readonly MsSqlContainer _database = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
-    public ConcurrentBag<string> GeneratedIds { get; } = [];
-    public RecordingLoggerProvider Logs { get; } = new();
-
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        base.ConfigureWebHost(builder);
-        builder.UseSetting("ConnectionStrings:BookStoreDb", _database.GetConnectionString());
-        builder.UseSetting("ConnectionStrings:book-covers", "UseDevelopmentStorage=true");
-        builder.UseSetting("Identity:PasswordRecovery:RateLimiting:Forgot:PermitLimit", "1000");
-        builder.UseSetting("Identity:PasswordRecovery:RateLimiting:Reset:PermitLimit", "1000");
-        builder.ConfigureServices(services =>
-        {
-            var idGenerator = Substitute.For<IUserIdGenerator>();
-            idGenerator.Create().Returns(_ =>
-            {
-                var id = Guid.NewGuid().ToString();
-                GeneratedIds.Add(id);
-
-                return id;
-            });
-            services.RemoveAll<IUserIdGenerator>();
-            services.AddSingleton(idGenerator);
-        });
-    }
-
-    protected override void ConfigureCustomServices(IServiceCollection services)
-    {
-        services.RemoveAll<ILoggerFactory>();
-        services.AddSingleton<ILoggerFactory>(_ => LoggerFactory.Create(logging =>
-            logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs)));
-    }
-
-    public sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        public ConcurrentQueue<string> Messages { get; } = new();
-        public ILogger CreateLogger(string categoryName) => new RecordingLogger(Messages);
-        public void Dispose() { }
-
-        private sealed class RecordingLogger(ConcurrentQueue<string> messages) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-            public bool IsEnabled(LogLevel logLevel) => true;
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-                Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
-        }
-    }
-
-    public override async ValueTask InitializeAsync()
-    {
-        await _database.StartAsync();
-        await base.InitializeAsync();
-        using var scope = Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
-    }
-
-    public override async ValueTask DisposeAsync()
-    {
-        await base.DisposeAsync();
-        await _database.DisposeAsync();
-    }
-}
-
 [Collection("Identity Integration")]
-public class RegistrationTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class RegistrationTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     private const string RegistrationPath = "/api/identity/registration";
     private const string DefaultPassword = "Password1!";
@@ -84,8 +20,8 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         // Arrange
         const string duplicatePassword = "OtherPass2!";
         const HttpStatusCode expected = HttpStatusCode.NoContent;
-        using var sut = factory.CreateClient();
-        using var scope = factory.Services.CreateScope();
+        using var sut = Factory.CreateClient();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var email = $"{Guid.NewGuid()}@example.com";
@@ -104,7 +40,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         created.StatusCode.Should().Be(expected);
         actual.StatusCode.Should().Be(created.StatusCode);
         actualBody.Should().Be(expectedBody);
-        factory.GeneratedIds.Should().Contain(actualUser.Id);
+        Factory.GeneratedIds.Should().Contain(actualUser.Id);
         actualUser.EmailConfirmed.Should().BeFalse();
         actualUser.FirstName.Should().Be(FirstName);
         actualUser.LastName.Should().Be(LastName);
@@ -120,8 +56,8 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         const int requestCount = 5;
         const int expectedUserCount = 1;
         const HttpStatusCode expected = HttpStatusCode.NoContent;
-        using var sut = factory.CreateClient();
-        using var scope = factory.Services.CreateScope();
+        using var sut = Factory.CreateClient();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var email = $"{Guid.NewGuid()}@example.com";
         var normalizedEmail = email.ToUpperInvariant();
@@ -146,7 +82,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         // Arrange
         const string firstName = "A";
         const string lastName = "B";
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var email = $"{Guid.NewGuid()}@example.com".ToUpperInvariant();
         sut.Users.AddRange(
@@ -165,8 +101,8 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
     {
         // Arrange
         const HttpStatusCode expected = HttpStatusCode.InternalServerError;
-        using var sut = factory.CreateClient();
-        using var scope = factory.Services.CreateScope();
+        using var sut = Factory.CreateClient();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var email = $"{Guid.NewGuid()}@example.com";
         var otherEmail = $"{Guid.NewGuid()}@example.com";
@@ -398,7 +334,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         CreateFactoryWithUserValidation(IdentityResult.Success);
 
     private WebApplicationFactory<Program> CreateFactoryWithUserValidation(IdentityResult result) =>
-        factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        Factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             var validator = Substitute.For<IUserValidator<ApplicationUser>>();
             validator.ValidateAsync(Arg.Any<UserManager<ApplicationUser>>(), Arg.Any<ApplicationUser>())
@@ -415,7 +351,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
     {
         // Arrange
         const HttpStatusCode expected = HttpStatusCode.BadRequest;
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
         var request = new RegistrationRequest { Email = email, Password = password, FirstName = firstName, LastName = LastName };
 
         // Act
@@ -433,7 +369,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         // Arrange
         const string password = "UniqueSecret42!";
         const HttpStatusCode expected = HttpStatusCode.BadRequest;
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
         var request = new { email = $"{Guid.NewGuid()}@example.com", password };
 
         // Act
@@ -443,7 +379,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         // Assert
         actual.StatusCode.Should().Be(expected);
         actualBody.Should().Contain("FirstName").And.Contain("LastName").And.NotContain(password);
-        factory.Logs.Messages.Should().NotBeEmpty().And.NotContain(message => message.Contains(password, StringComparison.Ordinal));
+        Factory.Logs.Messages.Should().NotBeEmpty().And.NotContain(message => message.Contains(password, StringComparison.Ordinal));
     }
 
     [Theory]
@@ -455,7 +391,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         const HttpStatusCode expected = HttpStatusCode.BadRequest;
         const string expectedContentType = "application/problem+json";
         string[] expectedFields = ["Email", "Password", "FirstName", "LastName"];
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
         using var request = new StringContent(json, Encoding.UTF8, "application/json");
 
         // Act
@@ -477,7 +413,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         // Arrange
         const string password = "UniqueSecret42!";
         const HttpStatusCode expected = HttpStatusCode.NoContent;
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
         var request = Request($"{Guid.NewGuid()}@example.com", password);
 
         // Act
@@ -485,7 +421,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
 
         // Assert
         actual.StatusCode.Should().Be(expected);
-        factory.Logs.Messages.Should().NotBeEmpty().And.NotContain(message => message.Contains(password, StringComparison.Ordinal));
+        Factory.Logs.Messages.Should().NotBeEmpty().And.NotContain(message => message.Contains(password, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -493,7 +429,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
     {
         // Arrange
         const string migrationSuffix = "_InitialIdentity";
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
 
         // Act
@@ -514,7 +450,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
         const string validPassword = "LongPassword!";
         const HttpStatusCode expectedInvalidStatus = HttpStatusCode.BadRequest;
         const HttpStatusCode expectedValidStatus = HttpStatusCode.NoContent;
-        await using var configuredFactory = factory.WithWebHostBuilder(builder =>
+        await using var configuredFactory = Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Identity:Password:RequiredLength", "12");
             builder.UseSetting("Identity:Password:RequireDigit", "false");
@@ -541,7 +477,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task GetPasswordPolicy_WhenOptionsAreConfigured_ShouldReturnCurrentOptionsWithoutCaching()
     {
         // Arrange
-        await using var configuredFactory = factory.WithWebHostBuilder(builder =>
+        await using var configuredFactory = Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Identity:Password:RequiredLength", "12");
             builder.UseSetting("Identity:Password:RequiredUniqueChars", "3");
@@ -568,7 +504,7 @@ public class RegistrationTests(IdentityFactory factory) : IClassFixture<Identity
     {
         // Arrange
         const string origin = "https://ui.example.test";
-        await using var configuredFactory = factory.WithWebHostBuilder(builder => builder.UseSetting("AllowedOrigins", origin));
+        await using var configuredFactory = Factory.WithWebHostBuilder(builder => builder.UseSetting("AllowedOrigins", origin));
         using var sut = configuredFactory.CreateClient();
         using var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/identity/password-policy");
         preflight.Headers.Add("Origin", origin);

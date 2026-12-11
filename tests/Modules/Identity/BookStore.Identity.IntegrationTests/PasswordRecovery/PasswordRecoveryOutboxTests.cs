@@ -1,8 +1,8 @@
 namespace BookStore.Identity.IntegrationTests.PasswordRecovery;
 
 [Collection("Identity Integration")]
-public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFactory factory)
-    : IClassFixture<IdentityOutboxTestApplicationFactory>
+public sealed class PasswordRecoveryOutboxTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task ExecuteAsync_WhenCircuitDefersPastExpiry_ShouldExpireAndSendOnlyFreshRequest()
@@ -15,7 +15,7 @@ public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFac
         var cooldownClock = Substitute.For<TimeProvider>();
         cooldownClock.GetUtcNow().Returns(_ =>
             TimeProvider.System.GetUtcNow().AddTicks(Interlocked.Read(ref cooldownOffsetTicks)));
-        await using var host = factory.WithWebHostBuilder(builder =>
+        await using var host = Factory.WithMailpitDelivery(builder =>
         {
             builder.UseSetting("Identity:PasswordRecovery:TokenLifetime", "00:00:10");
             builder.ConfigureServices(services =>
@@ -42,7 +42,7 @@ public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFac
         });
         await db.SaveChangesAsync(cancellationToken);
         using var client = host.CreateClient();
-        using var mailpit = new HttpClient { BaseAddress = factory.MailpitAddress };
+        using var mailpit = new HttpClient { BaseAddress = Factory.MailpitAddress };
         using var queued = await client.PostAsJsonAsync(forgotPath, new { Email = email }, cancellationToken);
         queued.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var cooldown = queued.Headers.RetryAfter!.Delta!.Value;
@@ -66,6 +66,8 @@ public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFac
                 .CreateProtector("BookStore.Identity.PasswordResetLink.v2")
                 .CreateProtector(value.UserId).Unprotect(value.ProtectedLink);
             var staleQuery = QueryHelpers.ParseQuery(new Uri(staleLink).Query);
+            // The stale reset link must be rejected by ASP.NET Core Identity, which validates token lifespans against the
+            // system clock rather than the injected TimeProvider, so this wait for the real expiry cannot be skipped.
             var remaining = value.ExpiresAt.AddSeconds(1) - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, cancellationToken);
             using var expiredReset = await client.PostAsJsonAsync(resetPath, new
@@ -117,14 +119,13 @@ public sealed class PasswordRecoveryOutboxTests(IdentityOutboxTestApplicationFac
     private static async Task<OutboxMessage> WaitAsync(
         IdentityDbContext db, Func<OutboxMessage, bool> predicate, CancellationToken cancellationToken)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (true)
-        {
-            var messages = await db.OutboxMessages.AsNoTracking().ToListAsync(deadline.Token);
-            var match = messages.FirstOrDefault(predicate);
-            if (match is not null) return match;
-            await Task.Delay(100, deadline.Token);
-        }
+        var messages = await Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().ToListAsync(token),
+            items => items.Any(predicate),
+            "an outbox message matches the expected state",
+            Polling.DeliveryTimeout,
+            cancellationToken);
+
+        return messages.First(predicate);
     }
 }

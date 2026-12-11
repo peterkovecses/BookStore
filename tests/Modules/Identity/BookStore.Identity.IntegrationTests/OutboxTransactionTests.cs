@@ -1,15 +1,15 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class OutboxTransactionTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     [Fact]
     public async Task SaveChanges_WhenUserAndOutboxMessageAreCommitted_ShouldPersistBoth()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await sut.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var userId = Guid.NewGuid().ToString();
         var eventId = Guid.NewGuid();
         sut.Users.Add(CreateUser(userId));
@@ -19,7 +19,7 @@ public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<Ide
         await sut.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        using var verificationScope = factory.Services.CreateScope();
+        using var verificationScope = Factory.Services.CreateScope();
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await verification.Users.AnyAsync(user => user.Id == userId, TestContext.Current.CancellationToken)).Should().BeTrue();
         (await verification.OutboxMessages.AnyAsync(message => message.Id == eventId, TestContext.Current.CancellationToken)).Should().BeTrue();
@@ -29,9 +29,8 @@ public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<Ide
     public async Task SaveChanges_WhenTransactionIsRolledBack_ShouldPersistNeitherUserNorOutboxMessage()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await sut.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var userId = Guid.NewGuid().ToString();
         var eventId = Guid.NewGuid();
         var control = new OutboxWorkerTests.WorkerControl();
@@ -47,17 +46,24 @@ public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<Ide
             await sut.SaveChangesAsync(TestContext.Current.CancellationToken);
             await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         });
+        var sentinel = CreateMessage(Guid.NewGuid(), JsonSerializer.Serialize(new OutboxWorkerTests.TestEvent(Slow: false)));
+        sut.OutboxMessages.Add(sentinel);
+        await sut.SaveChangesAsync(TestContext.Current.CancellationToken);
         await worker.StartAsync(TestContext.Current.CancellationToken);
-        await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+        await Polling.WaitUntilAsync(
+            cancellationToken => sut.OutboxMessages.AsNoTracking()
+                .AnyAsync(message => message.Id == sentinel.Id && message.Status == OutboxStatus.Completed, cancellationToken),
+            $"the committed sentinel message {sentinel.Id} is processed",
+            cancellationToken: TestContext.Current.CancellationToken);
         await worker.StopAsync(TestContext.Current.CancellationToken);
         worker.Dispose();
 
         // Assert
-        using var verificationScope = factory.Services.CreateScope();
+        using var verificationScope = Factory.Services.CreateScope();
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await verification.Users.AnyAsync(user => user.Id == userId, TestContext.Current.CancellationToken)).Should().BeFalse();
         (await verification.OutboxMessages.AnyAsync(message => message.Id == eventId, TestContext.Current.CancellationToken)).Should().BeFalse();
-        control.Calls.Should().Be(0);
+        control.EventIds.Should().Equal(sentinel.Id);
     }
 
     private static ApplicationUser CreateUser(string id) => new()
@@ -67,11 +73,11 @@ public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<Ide
         LastName = "Producer"
     };
 
-    private static OutboxMessage CreateMessage(Guid id) => new()
+    private static OutboxMessage CreateMessage(Guid id, string payload = "{}") => new()
     {
         Id = id,
         EventType = "test.event.v1",
-        Payload = "{}",
+        Payload = payload,
         CorrelationId = id.ToString(),
         CreatedAt = DateTimeOffset.UtcNow
     };

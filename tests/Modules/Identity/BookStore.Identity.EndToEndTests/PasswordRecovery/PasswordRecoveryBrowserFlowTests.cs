@@ -1,8 +1,8 @@
 namespace BookStore.Identity.EndToEndTests.PasswordRecovery;
 
 [Collection("Identity E2E")]
-public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicationFactory factory)
-    : IClassFixture<IdentityOutboxTestApplicationFactory>
+public sealed class PasswordRecoveryBrowserFlowTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     private const string OldPassword = "Password1!";
     private const string NewPassword = "Different2!";
@@ -16,11 +16,13 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicati
         await using var uiHost = await StartUiHostAsync(cancellationToken);
         var uiAddress = GetAddress(uiHost);
         var uiOrigin = uiAddress.GetLeftPart(UriPartial.Authority);
-        await using var apiHost = factory.WithWebHostBuilder(builder =>
+        var resetPageAddress = new Uri(uiAddress, "/reset-password").ToString();
+        var apiAddress = GetUiApiAddress();
+        await using var apiHost = Factory.WithMailpitDelivery(builder =>
         {
             builder.UseSetting("AllowedOrigins", uiOrigin);
             builder.UseSetting("Identity:Authentication:AllowedOrigins:0", uiOrigin);
-            builder.UseSetting("Identity:PasswordRecovery:LinkBaseUrl", new Uri(uiAddress, "/reset-password").ToString());
+            builder.UseSetting("Identity:PasswordRecovery:LinkBaseUrl", resetPageAddress);
         });
         using var apiClient = apiHost.CreateClient();
         using var scope = apiHost.Services.CreateScope();
@@ -36,12 +38,12 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicati
             EmailConfirmed = true
         };
         (await users.CreateAsync(user, OldPassword)).Succeeded.Should().BeTrue();
-        using var mailpit = new HttpClient { BaseAddress = factory.MailpitAddress };
+        using var mailpit = new HttpClient { BaseAddress = Factory.MailpitAddress };
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
         var context = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
         var page = await context.NewPageAsync();
-        await page.RouteAsync("https://localhost:5001/**", async route =>
+        await page.RouteAsync($"{apiAddress.GetLeftPart(UriPartial.Authority)}/**", async route =>
         {
             using var request = new HttpRequestMessage(new HttpMethod(route.Request.Method), route.Request.Url);
             if (route.Request.PostDataBuffer is { } body)
@@ -81,40 +83,38 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicati
         try
         {
             await page.GotoAsync(new Uri(uiAddress, "/forgot-password").ToString());
-            await page.GetByRole(AriaRole.Heading, new() { Name = "Forgot password" })
-                .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Forgot password" })).ToBeVisibleAsync();
             worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(apiHost.Services);
             await worker.StartAsync(cancellationToken);
 
             // Act
             await page.GetByLabel("Email").FillAsync(userEmail);
             await page.GetByRole(AriaRole.Button, new() { Name = "Send reset link" }).ClickAsync();
-            await page.GetByRole(AriaRole.Status)
-                .GetByText("If an account matches this address", new() { Exact = false })
-                .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            await Assertions.Expect(page.GetByRole(AriaRole.Status)
+                .GetByText("If an account matches this address", new() { Exact = false })).ToBeVisibleAsync();
 
-            var outboxMessage = await WaitForOutboxMessageAsync(db, cancellationToken);
+            var outboxMessage = await WaitForOutboxMessageAsync(db, user.Id, cancellationToken);
             await WaitForStatusAsync(db, outboxMessage.Id, OutboxStatus.Completed, cancellationToken);
-            using var messages = await mailpit.GetFromJsonAsync<JsonDocument>("/api/v1/messages", cancellationToken);
-            var messageId = messages!.RootElement.GetProperty("messages").EnumerateArray().Single().GetProperty("ID").GetString();
+            using var messages = await mailpit.GetFromJsonAsync<JsonDocument>(
+                $"/api/v1/search?query={Uri.EscapeDataString($"to:\"{userEmail}\"")}", cancellationToken);
+            var deliveredMessages = messages!.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+            deliveredMessages.Should().ContainSingle();
+            var messageId = deliveredMessages[0].GetProperty("ID").GetString();
             using var message = await mailpit.GetFromJsonAsync<JsonDocument>($"/api/v1/message/{messageId}", cancellationToken);
             var emailText = message!.RootElement.GetProperty("Text").GetString()!;
             var resetLink = Regex.Match(emailText, @"https://[^\s]+").Value;
             await page.GotoAsync(resetLink);
-            await page.GetByRole(AriaRole.Heading, new() { Name = "Reset password" })
-                .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-            await page.WaitForFunctionAsync("() => window.location.search === ''");
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Reset password" })).ToBeVisibleAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(resetPageAddress);
             await page.GetByLabel("New password", new() { Exact = true }).FillAsync(NewPassword);
             await page.GetByLabel("Confirm new password", new() { Exact = true }).FillAsync(NewPassword);
             await page.GetByRole(AriaRole.Button, new() { Name = "Reset password" }).ClickAsync();
-            await page.GetByRole(AriaRole.Status)
-                .GetByText("Your password has been reset", new() { Exact = false })
-                .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
             // Assert
-            new Uri(resetLink).GetLeftPart(UriPartial.Path).Should().Be(new Uri(uiAddress, "/reset-password").ToString());
-            new Uri(await page.EvaluateAsync<string>("() => window.location.href")).Query.Should().BeEmpty();
-            messages.RootElement.GetProperty("total").GetInt32().Should().Be(1);
+            await Assertions.Expect(page.GetByRole(AriaRole.Status)
+                .GetByText("Your password has been reset", new() { Exact = false })).ToBeVisibleAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(resetPageAddress);
+            new Uri(resetLink).GetLeftPart(UriPartial.Path).Should().Be(resetPageAddress);
             message.RootElement.GetProperty("HTML").GetString().Should().Contain("reset-password");
             await using var verificationScope = apiHost.Services.CreateAsyncScope();
             var verifiedUsers = verificationScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -193,31 +193,31 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityOutboxTestApplicati
         return uiProjectDirectory;
     }
 
-    private static async Task<OutboxMessage> WaitForOutboxMessageAsync(IdentityDbContext db, CancellationToken cancellationToken)
+    private static Uri GetUiApiAddress()
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (true)
-        {
-            var message = await db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
-                item => item.EventType == PasswordRecoveryRequestedHandler.EmailEventType, deadline.Token);
-            if (message is not null)
-            {
-                return message;
-            }
+        var settingsPath = Path.Combine(GetUiProjectDirectory(), "wwwroot", "appsettings.Development.json");
+        using var settings = JsonDocument.Parse(File.ReadAllText(settingsPath));
+        var address = settings.RootElement
+            .GetProperty("services").GetProperty("bookstore-api").GetProperty("https")[0].GetString();
 
-            await Task.Delay(100, deadline.Token);
-        }
+        return new Uri(address!);
     }
 
-    private static async Task WaitForStatusAsync(
-        IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        while (!await db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, deadline.Token))
-        {
-            await Task.Delay(100, deadline.Token);
-        }
-    }
+    private static async Task<OutboxMessage> WaitForOutboxMessageAsync(
+        IdentityDbContext db, string userId, CancellationToken cancellationToken) =>
+        (await Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().SingleOrDefaultAsync(
+                item => item.EventType == PasswordRecoveryRequestedHandler.EmailEventType && item.Payload.Contains(userId), token),
+            message => message is not null,
+            $"a password reset email event is queued for user {userId}",
+            Polling.DeliveryTimeout,
+            cancellationToken))!;
+
+    private static Task WaitForStatusAsync(
+        IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken) =>
+        Polling.WaitUntilAsync(
+            token => db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, token),
+            $"outbox message {id} is {status}",
+            Polling.DeliveryTimeout,
+            cancellationToken);
 }

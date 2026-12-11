@@ -1,7 +1,8 @@
 namespace BookStore.Identity.IntegrationTests.PasswordRecovery;
 
 [Collection("Identity Integration")]
-public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public sealed class PasswordRecoveryTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory)
 {
     private const string OldPassword = "Password1!";
     private const string NewPassword = "Different2!";
@@ -17,14 +18,14 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
         var (userId, email, token) = await CreateUserAsync(confirmed);
         await AddSessionAsync(userId);
         await AddSessionAsync(userId);
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
 
         // Act
         using var actual = await sut.PostAsJsonAsync(ResetPath, new { UserId = userId, Token = token, NewPassword },
             TestContext.Current.CancellationToken);
         using var repeated = await sut.PostAsJsonAsync(ResetPath, new { UserId = userId, Token = token, NewPassword },
             TestContext.Current.CancellationToken);
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = (await users.FindByEmailAsync(email))!;
@@ -48,7 +49,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
         // Arrange
         var (userId, email, token) = await CreateUserAsync(false);
         await AddSessionAsync(userId);
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
 
         // Act
         using var actual = await sut.PostAsJsonAsync(ResetPath, new
@@ -62,7 +63,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
             },
             NewPassword = password
         }, TestContext.Current.CancellationToken);
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = (await users.FindByEmailAsync(email))!;
@@ -80,8 +81,8 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
         // Arrange
         var (userId, _, token) = await CreateUserAsync(true);
         await AddSessionAsync(userId);
-        using var sut = factory.CreateClient();
-        await using var otherHost = factory.WithWebHostBuilder(_ => { });
+        using var sut = Factory.CreateClient();
+        await using var otherHost = Factory.WithWebHostBuilder(_ => { });
         using var other = otherHost.CreateClient();
         var request = new { UserId = userId, Token = token, NewPassword };
 
@@ -100,7 +101,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
         // Arrange
         var (userId, email, token) = await CreateUserAsync(false);
         await AddSessionAsync(userId);
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.Database.ExecuteSqlRawAsync(
             "CREATE TRIGGER [identity].[FailPasswordRecoveryTest] ON [identity].[RefreshTokens] AFTER UPDATE AS THROW 51000, 'Simulated failure', 1;",
@@ -116,7 +117,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
 
             // Assert
             await act.Should().ThrowAsync<SqlException>();
-            using var verifyScope = factory.Services.CreateScope();
+            using var verifyScope = Factory.Services.CreateScope();
             var verifyDb = verifyScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             var verifyUsers = verifyScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             var user = (await verifyUsers.FindByEmailAsync(email))!;
@@ -136,14 +137,14 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
         // Arrange
         var (_, email, _) = await CreateUserAsync(true);
         var unknown = $"{Guid.NewGuid():N}@example.com";
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
 
         // Act
         using var existing = await sut.PostAsJsonAsync(ForgotPath, new { Email = email }, TestContext.Current.CancellationToken);
         using var missing = await sut.PostAsJsonAsync(ForgotPath, new { Email = unknown }, TestContext.Current.CancellationToken);
         using var existingRepeated = await sut.PostAsJsonAsync(ForgotPath, new { Email = email }, TestContext.Current.CancellationToken);
         using var missingRepeated = await sut.PostAsJsonAsync(ForgotPath, new { Email = unknown }, TestContext.Current.CancellationToken);
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var messages = await db.OutboxMessages.Where(item => item.EventType == PasswordRecoveryRequested.EventType)
             .OrderByDescending(item => item.CreatedAt).Take(2).ToListAsync(TestContext.Current.CancellationToken);
@@ -168,7 +169,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
         var now = new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero);
         var clock = Substitute.For<TimeProvider>();
         clock.GetUtcNow().Returns(_ => now);
-        WebApplicationFactory<Program> CreateHost() => factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> CreateHost() => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<TimeProvider>();
@@ -212,7 +213,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
     public async Task Forgot_WhenOutboxInsertFails_ShouldRollBackCooldown()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var store = scope.ServiceProvider.GetRequiredService<IEmailRequestCooldownStore>();
         var email = $"{Guid.NewGuid():N}@example.com";
@@ -235,7 +236,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
 
         // Assert
         await act.Should().ThrowAsync<DbUpdateException>();
-        using var verifyScope = factory.Services.CreateScope();
+        using var verifyScope = Factory.Services.CreateScope();
         var verify = verifyScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"password-recovery:{email.ToUpperInvariant()}")));
         (await verify.VerificationResendCooldowns.AnyAsync(item => item.EmailHash == hash, TestContext.Current.CancellationToken))
@@ -246,7 +247,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
     public async Task Forgot_WhenRateLimitIsExceeded_ShouldRejectFurtherRequests()
     {
         // Arrange
-        await using var host = factory.WithWebHostBuilder(builder =>
+        await using var host = Factory.WithWebHostBuilder(builder =>
             builder.UseSetting("Identity:PasswordRecovery:RateLimiting:Forgot:PermitLimit", "1"));
         using var sut = host.CreateClient();
         var firstRequest = new { Email = $"{Guid.NewGuid():N}@example.com" };
@@ -273,7 +274,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
     public async Task Endpoint_WhenRequiredFieldsAreMissingNullOrEmpty_ShouldReturnBadRequest(string path, string json)
     {
         // Arrange
-        using var sut = factory.CreateClient();
+        using var sut = Factory.CreateClient();
         using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
         // Act
@@ -291,7 +292,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
     public async Task Reset_WhenRateLimitIsExceeded_ShouldRejectFurtherRequests()
     {
         // Arrange
-        await using var host = factory.WithWebHostBuilder(builder =>
+        await using var host = Factory.WithWebHostBuilder(builder =>
             builder.UseSetting("Identity:PasswordRecovery:RateLimiting:Reset:PermitLimit", "1"));
         using var sut = host.CreateClient();
         var request = new { UserId = "unknown", Token = "invalid", NewPassword };
@@ -310,7 +311,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
     {
         // Arrange
         var (userId, email, token) = await CreateUserAsync(true);
-        using var sut = factory.CreateClient(new WebApplicationFactoryClientOptions
+        using var sut = Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"), HandleCookies = false
         });
@@ -335,7 +336,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
     {
         // Arrange
         var (userId, email, token) = await CreateUserAsync(true);
-        using var sut = factory.CreateClient(new WebApplicationFactoryClientOptions
+        using var sut = Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"), HandleCookies = false
         });
@@ -364,7 +365,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
     {
         // Arrange
         var (userId, email, token) = await CreateUserAsync(true);
-        using var sut = factory.CreateClient(new WebApplicationFactoryClientOptions
+        using var sut = Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"), HandleCookies = false
         });
@@ -375,7 +376,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
             SendAuthenticationAsync(sut, "/api/identity/login", new { Email = email, Password = OldPassword }));
         using var reset = responses[0];
         using var login = responses[1];
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var activeSessions = await db.RefreshTokens.CountAsync(item => item.UserId == userId && !item.Revoked,
             TestContext.Current.CancellationToken);
@@ -399,7 +400,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
 
     private async Task<(string UserId, string Email, string Token)> CreateUserAsync(bool confirmed)
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var email = $"{Guid.NewGuid():N}@example.com";
         var user = new ApplicationUser
@@ -415,7 +416,7 @@ public sealed class PasswordRecoveryTests(IdentityFactory factory) : IClassFixtu
 
     private async Task AddSessionAsync(string userId)
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         db.RefreshTokens.Add(new RefreshToken
         {

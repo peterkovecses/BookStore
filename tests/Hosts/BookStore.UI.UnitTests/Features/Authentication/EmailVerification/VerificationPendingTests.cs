@@ -2,6 +2,8 @@ namespace BookStore.UI.UnitTests.Features.Authentication.EmailVerification;
 
 public sealed class VerificationPendingTests : BunitTestContext
 {
+    private const string StorageKey = "bookstore.verification-resend-until";
+
     [Fact]
     public void Submit_WhenAccepted_ShouldCountDownAndEnableAtExpiry()
     {
@@ -16,9 +18,10 @@ public sealed class VerificationPendingTests : BunitTestContext
 
         // Assert
         sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeTrue();
-        sut.Markup.Should().Contain("60 seconds").And.Contain("may be sent");
+        Countdown(sut).Should().Contain("60 seconds");
+        Message(sut).Should().Contain("may be sent");
         clock.Advance(TimeSpan.FromSeconds(59));
-        sut.WaitForAssertion(() => sut.Markup.Should().Contain("1 second."));
+        sut.WaitForAssertion(() => Countdown(sut).Should().Be("You can request another email in 1 second."));
         sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeTrue();
         clock.Advance(TimeSpan.FromSeconds(1));
         sut.WaitForAssertion(() => sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse());
@@ -40,7 +43,8 @@ public sealed class VerificationPendingTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Markup.Should().Contain(expected).And.NotContain("may be sent. Please check");
+        Message(sut).Should().Contain(expected);
+        sut.FindAll("p[role=status]").Should().BeEmpty();
         sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse();
     }
 
@@ -63,14 +67,15 @@ public sealed class VerificationPendingTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Markup.Should().Contain("Too many requests").And.Contain("7 seconds");
+        Message(sut).Should().Contain("Too many requests");
+        Countdown(sut).Should().Contain("7 seconds");
         sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeTrue();
         clock.Advance(TimeSpan.FromSeconds(7));
         sut.WaitForAssertion(() => sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse());
     }
 
     [Fact]
-    public void Open_WhenStoredCooldownExists_ShouldRestoreAndDisposeTimer()
+    public void Open_WhenStoredCooldownExists_ShouldRestoreCooldownWithoutSending()
     {
         // Arrange
         var clock = new FakeTimeProvider();
@@ -83,10 +88,26 @@ public sealed class VerificationPendingTests : BunitTestContext
         sut.Find("form").Submit();
 
         // Assert
-        sut.Markup.Should().Contain("10 seconds");
+        Countdown(sut).Should().Contain("10 seconds");
+        sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeTrue();
         handler.Count.Should().Be(0);
-        sut.Dispose();
-        clock.Advance(TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public void Dispose_WhenCooldownIsRunning_ShouldDisposeCountdownTimer()
+    {
+        // Arrange
+        const int cooldownSeconds = 10;
+        var clock = new TimerTrackingTimeProvider(new FakeTimeProvider());
+        var expiry = clock.GetUtcNow().AddSeconds(cooldownSeconds).ToUnixTimeMilliseconds().ToString();
+        RenderPage(clock, new Handler(_ => new HttpResponseMessage(HttpStatusCode.NoContent)), expiry);
+        clock.ActiveTimers.Should().BePositive();
+
+        // Act
+        DisposeComponents();
+
+        // Assert
+        clock.ActiveTimers.Should().Be(0);
     }
 
     [Fact]
@@ -109,15 +130,19 @@ public sealed class VerificationPendingTests : BunitTestContext
         sut.WaitForAssertion(() => sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse());
     }
 
-    private IRenderedComponent<VerificationPending> RenderPage(FakeTimeProvider clock, Handler handler, string? stored = null)
+    private IRenderedComponent<VerificationPending> RenderPage(TimeProvider clock, Handler handler, string? stored = null)
     {
-        JSInterop.Setup<string?>("sessionStorage.getItem", _ => true).SetResult(stored);
-        JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
+        JSInterop.Setup<string?>("sessionStorage.getItem", StorageKey).SetResult(stored);
+        JSInterop.SetupVoid("sessionStorage.setItem", invocation => Equals(invocation.Arguments[0], StorageKey)).SetVoidResult();
         Services.AddSingleton<TimeProvider>(clock);
         Services.AddSingleton(new RegistrationClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.example.com") }));
 
         return RenderComponent<VerificationPending>();
     }
+
+    private static string Countdown(IRenderedComponent<VerificationPending> page) => page.Find("p[role=status]").TextContent;
+
+    private static string Message(IRenderedComponent<VerificationPending> page) => page.Find("div[role=status]").TextContent;
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
