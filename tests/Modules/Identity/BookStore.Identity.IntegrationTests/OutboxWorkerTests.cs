@@ -4,6 +4,12 @@ namespace BookStore.Identity.IntegrationTests;
 public class OutboxWorkerTests(IdentityFactory factory)
     : IdentityIntegrationTestBase(factory)
 {
+    /// <summary>
+    /// Asserting that the competing worker does NOT claim a healthily leased message has no positive signal to wait for,
+    /// so the test observes it for a fixed window spanning several 50 ms poll intervals.
+    /// </summary>
+    private static readonly TimeSpan HealthyLeaseObservationWindow = TimeSpan.FromMilliseconds(500);
+
     [Fact]
     public async Task ExecuteAsync_WhenTwoWorkersCompete_ShouldInvokeHandlerOnceDuringHealthyLease()
     {
@@ -21,7 +27,7 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Act
         await Task.WhenAll(first.StartAsync(TestContext.Current.CancellationToken), second.StartAsync(TestContext.Current.CancellationToken));
         await control.Started.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
-        await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+        await Task.Delay(HealthyLeaseObservationWindow, TestContext.Current.CancellationToken);
         var callsWhileBlocked = control.Calls;
         control.Release.TrySetResult();
         var completed = await WaitForStatusAsync(message.Id, OutboxStatus.Completed);
@@ -75,7 +81,7 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Act
         await Task.WhenAll(first.StartAsync(TestContext.Current.CancellationToken), second.StartAsync(TestContext.Current.CancellationToken));
         await control.Started.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
-        await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+        await Task.Delay(HealthyLeaseObservationWindow, TestContext.Current.CancellationToken);
         var callsWhileBlocked = control.Calls;
         control.Release.TrySetResult();
         await Polling.WaitUntilAsync(
@@ -371,7 +377,7 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Act
         await first.StartAsync(TestContext.Current.CancellationToken);
         await control.Started.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
-        await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        await control.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         var duringTimeout = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id, TestContext.Current.CancellationToken);
         control.Release.TrySetResult();
         await first.StopAsync(TestContext.Current.CancellationToken);
@@ -725,6 +731,7 @@ public class OutboxWorkerTests(IdentityFactory factory)
         public TaskCompletionSource SecondStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource SecondRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     public sealed class TestHandler(WorkerControl control, OutboxDispatchContext dispatchContext) : IEventHandler<TestEvent>
@@ -744,6 +751,7 @@ public class OutboxWorkerTests(IdentityFactory factory)
             control.ScopeIds.Add(_scopeId);
             control.EventIds.Add(dispatchContext.EventId);
             control.Started.TrySetResult();
+            await using var cancellation = cancellationToken.Register(() => control.Cancelled.TrySetResult());
             try
             {
                 if (@event.Slow)

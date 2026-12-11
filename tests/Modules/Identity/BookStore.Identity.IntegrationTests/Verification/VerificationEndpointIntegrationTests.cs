@@ -241,7 +241,7 @@ public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory
         await using var configuredFactory = CreateFactory(
             confirmationPermitLimit: 100,
             resendPermitLimit: 100,
-            tokenLifetime: "00:00:01");
+            tokenLifetime: "00:00:00.050");
         using var sut = configuredFactory.CreateClient();
         using var scope = configuredFactory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -251,7 +251,9 @@ public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory
         (await users.CreateAsync(user, Password)).Succeeded.Should().BeTrue();
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
         var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        // ASP.NET Core Identity validates token lifespans against the system clock, not the injected TimeProvider,
+        // so a short real wait past the 50 ms lifetime is the only way to observe an expired token.
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
 
         // Act
         using var actual = await sut.PostAsJsonAsync(ConfirmationPath, new { UserId = user.Id, Token = encodedToken },

@@ -13,7 +13,12 @@ public sealed class VerificationOutboxIntegrationTests(IdentityFactory factory)
         const string confirmationPath = "/api/identity/verification/confirmation";
         var cancellationToken = TestContext.Current.CancellationToken;
         var email = $"{Guid.NewGuid():N}@example.com";
-        await using var host = Factory.WithMailpitDelivery();
+        var clock = new AdjustableTimeProvider();
+        await using var host = Factory.WithMailpitDelivery(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        }));
         using var client = host.CreateClient();
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -45,11 +50,9 @@ public sealed class VerificationOutboxIntegrationTests(IdentityFactory factory)
             await worker.StopAsync(cancellationToken);
             worker.Dispose();
             var originalEvent = JsonSerializer.Deserialize<VerificationEmailRequested>(original.Payload)!;
-            var remaining = originalEvent.ExpiresAt.AddSeconds(1) - DateTimeOffset.UtcNow;
-            if (remaining > TimeSpan.Zero)
-            {
-                await Task.Delay(remaining, cancellationToken);
-            }
+            clock.Advance(originalEvent.ExpiresAt.AddSeconds(1) - clock.GetUtcNow());
+            await db.OutboxMessages.Where(item => item.Id == original.Id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.NextAttemptAt, (DateTimeOffset?)null), cancellationToken);
             worker = ActivatorUtilities.CreateInstance<OutboxWorker<IdentityOutboxStore>>(host.Services);
             await worker.StartAsync(cancellationToken);
             await WaitForStatusAsync(db, original.Id, OutboxStatus.Expired, cancellationToken);

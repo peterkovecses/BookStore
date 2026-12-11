@@ -66,6 +66,8 @@ public sealed class PasswordRecoveryOutboxTests(IdentityFactory factory)
                 .CreateProtector("BookStore.Identity.PasswordResetLink.v2")
                 .CreateProtector(value.UserId).Unprotect(value.ProtectedLink);
             var staleQuery = QueryHelpers.ParseQuery(new Uri(staleLink).Query);
+            // The stale reset link must be rejected by ASP.NET Core Identity, which validates token lifespans against the
+            // system clock rather than the injected TimeProvider, so this wait for the real expiry cannot be skipped.
             var remaining = value.ExpiresAt.AddSeconds(1) - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, cancellationToken);
             using var expiredReset = await client.PostAsJsonAsync(resetPath, new

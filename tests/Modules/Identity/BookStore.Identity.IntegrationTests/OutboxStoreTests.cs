@@ -224,8 +224,10 @@ public class OutboxStoreTests(IdentityFactory factory)
         var sut = scope.ServiceProvider.GetRequiredService<IdentityOutboxStore>();
         var options = new OutboxOptions();
         var claim = (await sut.ClaimAsync(1, options, TestContext.Current.CancellationToken)).Single();
+        await db.OutboxMessages.Where(item => item.Id == message.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(
+                item => item.LeaseExpiresAt, item => item.LeaseExpiresAt!.Value.AddMinutes(-1)), TestContext.Current.CancellationToken);
         var before = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id, TestContext.Current.CancellationToken);
-        await Task.Delay(20, TestContext.Current.CancellationToken);
 
         // Act
         var renewed = await sut.RenewAsync(claim, options, TestContext.Current.CancellationToken);

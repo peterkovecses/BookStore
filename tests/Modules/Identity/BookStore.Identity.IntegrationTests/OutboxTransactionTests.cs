@@ -46,8 +46,15 @@ public class OutboxTransactionTests(IdentityFactory factory)
             await sut.SaveChangesAsync(TestContext.Current.CancellationToken);
             await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         });
+        var sentinel = CreateMessage(Guid.NewGuid(), JsonSerializer.Serialize(new OutboxWorkerTests.TestEvent(Slow: false)));
+        sut.OutboxMessages.Add(sentinel);
+        await sut.SaveChangesAsync(TestContext.Current.CancellationToken);
         await worker.StartAsync(TestContext.Current.CancellationToken);
-        await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+        await Polling.WaitUntilAsync(
+            cancellationToken => sut.OutboxMessages.AsNoTracking()
+                .AnyAsync(message => message.Id == sentinel.Id && message.Status == OutboxStatus.Completed, cancellationToken),
+            $"the committed sentinel message {sentinel.Id} is processed",
+            cancellationToken: TestContext.Current.CancellationToken);
         await worker.StopAsync(TestContext.Current.CancellationToken);
         worker.Dispose();
 
@@ -56,7 +63,7 @@ public class OutboxTransactionTests(IdentityFactory factory)
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await verification.Users.AnyAsync(user => user.Id == userId, TestContext.Current.CancellationToken)).Should().BeFalse();
         (await verification.OutboxMessages.AnyAsync(message => message.Id == eventId, TestContext.Current.CancellationToken)).Should().BeFalse();
-        control.Calls.Should().Be(0);
+        control.EventIds.Should().Equal(sentinel.Id);
     }
 
     private static ApplicationUser CreateUser(string id) => new()
@@ -66,11 +73,11 @@ public class OutboxTransactionTests(IdentityFactory factory)
         LastName = "Producer"
     };
 
-    private static OutboxMessage CreateMessage(Guid id) => new()
+    private static OutboxMessage CreateMessage(Guid id, string payload = "{}") => new()
     {
         Id = id,
         EventType = "test.event.v1",
-        Payload = "{}",
+        Payload = payload,
         CorrelationId = id.ToString(),
         CreatedAt = DateTimeOffset.UtcNow
     };
