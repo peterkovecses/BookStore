@@ -11,7 +11,7 @@ public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
         const string confirmationPath = "/api/identity/verification/confirmation";
         const string certificatePassword = "test-only";
         var cancellationToken = TestContext.Current.CancellationToken;
-        var keyDirectory = Path.Combine(Directory.GetCurrentDirectory(), ".data-protection-keys", Guid.NewGuid().ToString("N"));
+        var keyDirectory = Path.Combine(Path.GetTempPath(), "bookstore-tests", "data-protection-keys", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(keyDirectory);
         var certificatePath = Path.Combine(keyDirectory, "test-certificate.pfx");
         using var rsa = RSA.Create(2048);

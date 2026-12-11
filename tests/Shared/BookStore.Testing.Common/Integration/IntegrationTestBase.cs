@@ -9,8 +9,6 @@ public abstract class IntegrationTestBase<TMarker, TFactory>(TFactory factory) :
     where TMarker : class
     where TFactory : WebApplicationFactory<TMarker>, IAsyncLifetime
 {
-    private readonly Random _random = new();
-
     /// <summary>
     /// The HTTP client to use for API calls.
     /// </summary>
@@ -21,22 +19,18 @@ public abstract class IntegrationTestBase<TMarker, TFactory>(TFactory factory) :
     /// </summary>
     protected readonly TFactory Factory = factory;
 
-    static IntegrationTestBase()
-    {
-        // Force English culture to ensure consistent validation messages across different environments
-        var culture = new CultureInfo("en-US");
-        CultureInfo.DefaultThreadCurrentCulture = culture;
-        CultureInfo.DefaultThreadCurrentUICulture = culture;
-    }
+    /// <summary>
+    /// The user ID used for the token when <see cref="SetAuthHeader"/> is called without one.
+    /// </summary>
+    protected const int DefaultUserId = 1;
 
     /// <summary>
     /// Set the authorization header with a JWT token.
     /// </summary>
-    /// <param name="userId">The user ID to use for the token. If null, a random ID is generated.</param>
-    protected void SetAuthHeader(int? userId = null)
+    /// <param name="userId">The user ID to use for the token.</param>
+    protected void SetAuthHeader(int userId = DefaultUserId)
     {
-        userId ??= _random.Next(1, 1000);
-        var authToken = JwtHelpers.GenerateToken(userId.Value);
+        var authToken = JwtHelpers.GenerateToken(userId);
         Client.DefaultRequestHeaders.SetAuthorizationHeader(authToken);
     }
 
@@ -54,7 +48,5 @@ public abstract class IntegrationTestBase<TMarker, TFactory>(TFactory factory) :
         {
             await resettable.ResetDatabaseAsync();
         }
-
-        GC.SuppressFinalize(this);
     }
 }

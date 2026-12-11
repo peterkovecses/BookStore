@@ -9,7 +9,7 @@ public abstract class BaseWebApplicationFactory<TMarker> : WebApplicationFactory
     where TMarker : class
 {
     private readonly string _dataProtectionDirectory = Path.Combine(
-        Directory.GetCurrentDirectory(), ".data-protection-keys", Guid.NewGuid().ToString("N"));
+        Path.GetTempPath(), "bookstore-tests", "data-protection-keys", Guid.NewGuid().ToString("N"));
     private readonly Lock _dataProtectionLock = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
