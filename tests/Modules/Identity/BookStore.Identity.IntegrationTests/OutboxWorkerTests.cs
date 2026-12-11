@@ -5,8 +5,9 @@ public class OutboxWorkerTests(IdentityFactory factory)
     : IdentityIntegrationTestBase(factory)
 {
     /// <summary>
-    /// Asserting that the competing worker does NOT claim a healthily leased message has no positive signal to wait for,
-    /// so the test observes it for a fixed window spanning several 50 ms poll intervals.
+    /// Asserting that something does NOT happen (a competing worker claiming a healthily leased message, or a worker
+    /// releasing a claim after a handler timeout) has no positive signal to wait for, so these tests observe the row
+    /// for a fixed window spanning several 50 ms poll intervals.
     /// </summary>
     private static readonly TimeSpan HealthyLeaseObservationWindow = TimeSpan.FromMilliseconds(500);
 
@@ -377,7 +378,9 @@ public class OutboxWorkerTests(IdentityFactory factory)
         // Act
         await first.StartAsync(TestContext.Current.CancellationToken);
         await control.Started.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        var claimed = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id, TestContext.Current.CancellationToken);
         await control.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        await Task.Delay(HealthyLeaseObservationWindow, TestContext.Current.CancellationToken);
         var duringTimeout = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id, TestContext.Current.CancellationToken);
         control.Release.TrySetResult();
         await first.StopAsync(TestContext.Current.CancellationToken);
@@ -390,7 +393,9 @@ public class OutboxWorkerTests(IdentityFactory factory)
         second.Dispose();
 
         // Assert
+        claimed.ClaimToken.Should().NotBeNull();
         duringTimeout.Status.Should().Be(OutboxStatus.Processing);
+        duringTimeout.ClaimToken.Should().Be(claimed.ClaimToken);
         actual.AttemptCount.Should().Be(2);
         control.Calls.Should().Be(2);
     }
