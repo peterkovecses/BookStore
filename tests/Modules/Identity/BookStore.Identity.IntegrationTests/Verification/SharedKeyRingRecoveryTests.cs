@@ -150,7 +150,8 @@ public sealed class SharedKeyRingRecoveryTests(IdentityFactory factory)
             token => db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, token),
             predicate,
             $"outbox message {id} matches the expected state",
-            cancellationToken: cancellationToken);
+            Polling.DeliveryTimeout,
+            cancellationToken);
 
     private sealed class RecoveryFactory(
         string connectionString, string keyDirectory, string certificatePath, IEmailSender sender)

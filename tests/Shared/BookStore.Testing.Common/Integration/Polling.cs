@@ -6,6 +6,12 @@ namespace BookStore.Testing.Common.Integration;
 public static class Polling
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// A longer budget for waits on email delivery flows that include retry delays, circuit breaks or host restarts.
+    /// </summary>
+    public static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(45);
+
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromMilliseconds(50);
     private static readonly JsonSerializerOptions DescribeOptions = new() { ReferenceHandler = ReferenceHandler.IgnoreCycles };
 

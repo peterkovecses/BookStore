@@ -123,7 +123,8 @@ public sealed class PasswordRecoveryOutboxTests(IdentityFactory factory)
             token => db.OutboxMessages.AsNoTracking().ToListAsync(token),
             items => items.Any(predicate),
             "an outbox message matches the expected state",
-            cancellationToken: cancellationToken);
+            Polling.DeliveryTimeout,
+            cancellationToken);
 
         return messages.First(predicate);
     }

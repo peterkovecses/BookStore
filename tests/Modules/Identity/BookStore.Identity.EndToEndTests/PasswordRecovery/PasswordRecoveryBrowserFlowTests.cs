@@ -210,12 +210,14 @@ public sealed class PasswordRecoveryBrowserFlowTests(IdentityFactory factory)
                 item => item.EventType == PasswordRecoveryRequestedHandler.EmailEventType && item.Payload.Contains(userId), token),
             message => message is not null,
             $"a password reset email event is queued for user {userId}",
-            cancellationToken: cancellationToken))!;
+            Polling.DeliveryTimeout,
+            cancellationToken))!;
 
     private static Task WaitForStatusAsync(
         IdentityDbContext db, Guid id, OutboxStatus status, CancellationToken cancellationToken) =>
         Polling.WaitUntilAsync(
             token => db.OutboxMessages.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == status, token),
             $"outbox message {id} is {status}",
-            cancellationToken: cancellationToken);
+            Polling.DeliveryTimeout,
+            cancellationToken);
 }
