@@ -7,6 +7,7 @@ public static class Polling
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromMilliseconds(50);
+    private static readonly JsonSerializerOptions DescribeOptions = new() { ReferenceHandler = ReferenceHandler.IgnoreCycles };
 
     /// <summary>
     /// Repeatedly evaluates <paramref name="probe"/> until <paramref name="condition"/> accepts its result, and returns that result.
@@ -41,9 +42,11 @@ public static class Polling
                 await Task.Delay(DefaultInterval, deadline.Token);
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException($"Timed out after {limit} waiting until {description}. Last observed state: {last}.");
+            throw new TimeoutException(
+                $"Timed out after {limit} waiting until {description}. Last observed state: {Describe(last)}.",
+                exception);
         }
     }
 
@@ -76,4 +79,30 @@ public static class Polling
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default) =>
         WaitUntilAsync(_ => Task.FromResult(condition()), description, timeout, cancellationToken);
+
+    private static string Describe(object? state) => state switch
+    {
+        null => "<null>",
+        string text => text,
+        IEnumerable items => $"[{string.Join(", ", items.Cast<object?>().Select(Describe))}]",
+        _ => DescribeObject(state),
+    };
+
+    private static string DescribeObject(object state)
+    {
+        var text = state.ToString();
+        if (text is not null && text != state.GetType().ToString())
+        {
+            return text;
+        }
+
+        try
+        {
+            return JsonSerializer.Serialize(state, state.GetType(), DescribeOptions);
+        }
+        catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException or JsonException)
+        {
+            return state.GetType().Name;
+        }
+    }
 }
