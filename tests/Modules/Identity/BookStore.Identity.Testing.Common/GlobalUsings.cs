@@ -12,3 +12,5 @@ global using Microsoft.Extensions.Hosting;
 global using Microsoft.Extensions.Logging;
 global using NSubstitute;
 global using Microsoft.AspNetCore.Mvc.Testing;
+global using BookStore.EmailDispatcher.Infrastructure.Smtp;
+global using Microsoft.Extensions.Options;

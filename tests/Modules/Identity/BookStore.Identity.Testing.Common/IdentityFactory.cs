@@ -48,12 +48,10 @@ public sealed class IdentityFactory : MsSqlWebApplicationFactory<Program, DbCont
             builder.ConfigureServices(services =>
             {
                 // Mailpit is a local, unauthenticated test sink; retain the production validator with a development environment.
-                var descriptor = services.Single(service =>
-                    service.ImplementationType?.FullName == "BookStore.EmailDispatcher.Infrastructure.Smtp.SmtpSettingsValidator");
-                services.Remove(descriptor);
+                services.Remove(services.Single(service => service.ImplementationType == typeof(SmtpSettingsValidator)));
                 var environment = Substitute.For<IHostEnvironment>();
                 environment.EnvironmentName.Returns(Environments.Development);
-                services.AddSingleton(descriptor.ServiceType, Activator.CreateInstance(descriptor.ImplementationType!, environment)!);
+                services.AddSingleton<IValidateOptions<SmtpSettings>>(new SmtpSettingsValidator(environment));
             });
             configure?.Invoke(builder);
         });
