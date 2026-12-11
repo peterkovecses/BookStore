@@ -1,13 +1,14 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public class SecondOutboxTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class SecondOutboxTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
 {
     [Fact]
     public async Task ExecuteAsync_WhenAnotherModuleOwnsAnOutbox_ShouldProcessOnlyCommittedModuleEvents()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var identity = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await identity.Database.ExecuteSqlRawAsync("""
             IF SCHEMA_ID('testmodule') IS NULL EXEC('CREATE SCHEMA testmodule');

@@ -1,7 +1,8 @@
 namespace BookStore.Identity.IntegrationTests.Verification;
 
 [Collection("Identity Integration")]
-public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
 {
     private const string ConfirmationPath = "/api/identity/verification/confirmation";
     private const string ResendPath = "/api/identity/verification/resend";
@@ -294,7 +295,7 @@ public sealed class VerificationEndpointIntegrationTests(IdentityFactory factory
     }
 
     private WebApplicationFactory<Program> CreateFactory(int confirmationPermitLimit, int resendPermitLimit, string tokenLifetime = "1.00:00:00", TimeProvider? clock = null) =>
-        factory.WithWebHostBuilder(builder =>
+        Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Identity:Verification:TokenLifetime", tokenLifetime);
             builder.UseSetting("Identity:Verification:RateLimiting:Confirmation:PermitLimit", confirmationPermitLimit.ToString());

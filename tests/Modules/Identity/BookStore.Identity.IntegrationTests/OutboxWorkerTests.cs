@@ -1,13 +1,14 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class OutboxWorkerTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
 {
     [Fact]
     public async Task ExecuteAsync_WhenTwoWorkersCompete_ShouldInvokeHandlerOnceDuringHealthyLease()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
@@ -48,7 +49,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenWorkersCompeteUnderReadCommittedSnapshot_ShouldInvokeHandlerOnce()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var databaseName = $"outbox_worker_{Guid.NewGuid():N}";
         await using (var connection = new SqlConnection(db.Database.GetConnectionString()))
@@ -96,7 +97,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenNoHandlerExists_ShouldFailInsteadOfCompleting()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
@@ -123,7 +124,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenPreflightDefersOneEvent_ShouldNotConsumeAttemptOrBlockAnother()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var deferred = Message(new TestEvent(Defer: true));
@@ -164,7 +165,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenSmtpCircuitIsOpen_ShouldDeferOnlyDependentEvent()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var dependent = Message(new TestEvent(Slow: false));
@@ -205,7 +206,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenSmtpOutagePersists_ShouldRepeatedlyDeferWithoutConsumingAttempts()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
@@ -240,7 +241,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenOneHandlerIsSlow_ShouldCompleteIndependentEvent()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var slow = Message();
@@ -271,7 +272,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenTwoCleanersRun_ShouldRemoveOnlyOldCompletedRows()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var old = Message();
@@ -314,7 +315,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenCleanupFailsOnce_ShouldLogAndDeleteOnNextRun()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var old = Message();
@@ -345,7 +346,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenCircuitOpensAfterFirstHandler_ShouldRetryWholeEventWithinBudget()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
@@ -377,7 +378,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenHandlerIgnoresTimeout_ShouldNotCompleteOrReleaseUntilLeaseExpires()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
@@ -413,7 +414,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenHandlerHonorsTimeout_ShouldRecordBoundedFailure()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
@@ -439,7 +440,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenShutdownDrainTimesOut_ShouldNotLogSuccessfulDrainOrReleaseClaim()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message();
@@ -472,7 +473,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenEventCannotBeResolved_ShouldFail(string eventType, string payload)
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(eventType: eventType, payload: payload);
@@ -499,7 +500,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     {
         // Arrange
         const string secret = "sensitive-test-token";
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(payload: $$"""{"Slow":false,"secret":"{{secret}}"}""");
@@ -525,7 +526,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenEventHasExpired_ShouldNotInvokeHandlerOrRetry()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Expired: true));
@@ -550,7 +551,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenSeveralHandlersExist_ShouldWaitForEveryHandler()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
@@ -579,7 +580,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenCompletedEventIsReplayed_ShouldReuseEventIdAndRecordReplay()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var message = Message(new TestEvent(Slow: false));
@@ -624,7 +625,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
     public async Task ExecuteAsync_WhenBacklogExceedsCapacity_ShouldRespectConcurrencyAndClaimLimit()
     {
         // Arrange
-        using var setup = factory.Services.CreateScope();
+        using var setup = Factory.Services.CreateScope();
         var db = setup.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var messages = Enumerable.Range(0, 5).Select(_ => Message()).ToArray();
@@ -719,7 +720,7 @@ public class OutboxWorkerTests(IdentityFactory factory) : IClassFixture<Identity
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (true)
         {
-            using var scope = factory.Services.CreateScope();
+            using var scope = Factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             var message = await db.OutboxMessages.AsNoTracking().SingleAsync(item => item.Id == id, deadline.Token);
             if (message.Status == status)

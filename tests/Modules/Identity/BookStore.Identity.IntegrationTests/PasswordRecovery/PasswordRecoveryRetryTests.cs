@@ -1,7 +1,8 @@
 namespace BookStore.Identity.IntegrationTests.PasswordRecovery;
 
 [Collection("Identity Integration")]
-public sealed class PasswordRecoveryRetryTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public sealed class PasswordRecoveryRetryTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
 {
     [Fact]
     public async Task ExecuteAsync_WhenIntermediateRequestIsExpiredOrLegacyAndStale_ShouldNotCreateEmailEvent()
@@ -11,13 +12,13 @@ public sealed class PasswordRecoveryRetryTests(IdentityFactory factory) : IClass
         var email = $"{Guid.NewGuid():N}@example.com";
         var sender = Substitute.For<IEmailSender>();
         var now = DateTimeOffset.UtcNow;
-        var dataProtection = factory.Services.GetRequiredService<IDataProtectionProvider>();
+        var dataProtection = Factory.Services.GetRequiredService<IDataProtectionProvider>();
         var protectedEmail = dataProtection.CreateProtector(PasswordRecoveryRequested.ProtectionPurpose).Protect(email);
         Guid expiredEventId;
         Guid legacyEventId;
         var expiredCorrelationId = Guid.NewGuid().ToString();
         var legacyCorrelationId = Guid.NewGuid().ToString();
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -97,7 +98,7 @@ public sealed class PasswordRecoveryRetryTests(IdentityFactory factory) : IClass
         var value = new PasswordRecoveryRequested(
             dataProtection.CreateProtector(PasswordRecoveryRequested.ProtectionPurpose).Protect(email),
             now.AddHours(1));
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
         {
             var services = scope.ServiceProvider;
             var db = services.GetRequiredService<IdentityDbContext>();
@@ -154,7 +155,7 @@ public sealed class PasswordRecoveryRetryTests(IdentityFactory factory) : IClass
             emailEvent.CorrelationId.Should().Be(correlationId);
             childCount.Should().Be(1);
             senderCalls.Should().Be(1);
-            factory.Logs.Messages.Should().NotContain(log => log.Contains(email) || log.Contains(value.ProtectedEmail));
+            Factory.Logs.Messages.Should().NotContain(log => log.Contains(email) || log.Contains(value.ProtectedEmail));
         }
         finally
         {
@@ -185,7 +186,7 @@ public sealed class PasswordRecoveryRetryTests(IdentityFactory factory) : IClass
 
             return Task.CompletedTask;
         });
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             var user = new ApplicationUser
@@ -242,7 +243,7 @@ public sealed class PasswordRecoveryRetryTests(IdentityFactory factory) : IClass
             completed.Payload.Should().Be(payload);
             count.Should().Be(2);
             payload.Should().NotContain(link).And.NotContain(query["token"].ToString());
-            string.Join('\n', factory.Logs.Messages).Should().NotContain(link).And.NotContain(query["token"].ToString()).And.NotContain("Different2!");
+            string.Join('\n', Factory.Logs.Messages).Should().NotContain(link).And.NotContain(query["token"].ToString()).And.NotContain("Different2!");
             reset.StatusCode.Should().Be(HttpStatusCode.NoContent);
         }
         finally
@@ -252,7 +253,7 @@ public sealed class PasswordRecoveryRetryTests(IdentityFactory factory) : IClass
     }
 
     private WebApplicationFactory<Program> CreateHost(IEmailSender sender, int maxAttempts = 8) =>
-        factory.WithWebHostBuilder(builder =>
+        Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Outbox:PollInterval", "00:00:00.100");
             builder.UseSetting("Outbox:RetryInitialDelay", "00:00:05");

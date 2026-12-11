@@ -1,13 +1,14 @@
 namespace BookStore.Identity.IntegrationTests;
 
 [Collection("Identity Integration")]
-public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<IdentityFactory>
+public class OutboxTransactionTests(IdentityFactory factory)
+    : IdentityIntegrationTestBase(factory), IClassFixture<IdentityFactory>
 {
     [Fact]
     public async Task SaveChanges_WhenUserAndOutboxMessageAreCommitted_ShouldPersistBoth()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await sut.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var userId = Guid.NewGuid().ToString();
@@ -19,7 +20,7 @@ public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<Ide
         await sut.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        using var verificationScope = factory.Services.CreateScope();
+        using var verificationScope = Factory.Services.CreateScope();
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await verification.Users.AnyAsync(user => user.Id == userId, TestContext.Current.CancellationToken)).Should().BeTrue();
         (await verification.OutboxMessages.AnyAsync(message => message.Id == eventId, TestContext.Current.CancellationToken)).Should().BeTrue();
@@ -29,7 +30,7 @@ public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<Ide
     public async Task SaveChanges_WhenTransactionIsRolledBack_ShouldPersistNeitherUserNorOutboxMessage()
     {
         // Arrange
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var sut = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await sut.OutboxMessages.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         var userId = Guid.NewGuid().ToString();
@@ -53,7 +54,7 @@ public class OutboxTransactionTests(IdentityFactory factory) : IClassFixture<Ide
         worker.Dispose();
 
         // Assert
-        using var verificationScope = factory.Services.CreateScope();
+        using var verificationScope = Factory.Services.CreateScope();
         var verification = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         (await verification.Users.AnyAsync(user => user.Id == userId, TestContext.Current.CancellationToken)).Should().BeFalse();
         (await verification.OutboxMessages.AnyAsync(message => message.Id == eventId, TestContext.Current.CancellationToken)).Should().BeFalse();

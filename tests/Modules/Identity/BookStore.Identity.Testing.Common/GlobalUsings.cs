@@ -1,3 +1,5 @@
+global using System.Collections.Concurrent;
+global using BookStore.Api;
 global using BookStore.Identity.Infrastructure;
 global using BookStore.Testing.Common.Integration;
 global using DotNet.Testcontainers.Builders;
@@ -5,6 +7,8 @@ global using DotNet.Testcontainers.Containers;
 global using Microsoft.AspNetCore.Hosting;
 global using Microsoft.EntityFrameworkCore;
 global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.DependencyInjection.Extensions;
 global using Microsoft.Extensions.Hosting;
+global using Microsoft.Extensions.Logging;
 global using NSubstitute;
 global using Testcontainers.MsSql;

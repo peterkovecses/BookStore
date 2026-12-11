@@ -43,7 +43,7 @@ public abstract class IntegrationTestBase<TMarker, TFactory>(TFactory factory) :
     /// <summary>
     /// Initialize the test (called before each test).
     /// </summary>
-    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+    public virtual ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     /// <summary>
     /// Cleanup after the test (reset database).
