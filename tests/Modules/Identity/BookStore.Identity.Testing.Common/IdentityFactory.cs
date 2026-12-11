@@ -1,8 +1,7 @@
 namespace BookStore.Identity.Testing.Common;
 
-public sealed class IdentityFactory : BaseWebApplicationFactory<Program>
+public sealed class IdentityFactory : MsSqlWebApplicationFactory<Program, DbContext>
 {
-    private readonly MsSqlContainer _database = new MsSqlBuilder(ContainerImages.MsSql).Build();
     public ConcurrentBag<string> GeneratedIds { get; } = [];
     public RecordingLoggerProvider Logs { get; } = new();
 
@@ -15,10 +14,12 @@ public sealed class IdentityFactory : BaseWebApplicationFactory<Program>
         Logs.Messages.Clear();
     }
 
+    protected override Task InitializeDatabaseAsync(IServiceProvider serviceProvider) =>
+        serviceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.UseSetting("ConnectionStrings:BookStoreDb", _database.GetConnectionString());
         builder.UseSetting("ConnectionStrings:book-covers", "UseDevelopmentStorage=true");
         builder.UseSetting("Identity:PasswordRecovery:RateLimiting:Forgot:PermitLimit", "1000");
         builder.UseSetting("Identity:PasswordRecovery:RateLimiting:Reset:PermitLimit", "1000");
@@ -57,19 +58,5 @@ public sealed class IdentityFactory : BaseWebApplicationFactory<Program>
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
                 Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
         }
-    }
-
-    public override async ValueTask InitializeAsync()
-    {
-        await _database.StartAsync();
-        await base.InitializeAsync();
-        using var scope = Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
-    }
-
-    public override async ValueTask DisposeAsync()
-    {
-        await base.DisposeAsync();
-        await _database.DisposeAsync();
     }
 }

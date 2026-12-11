@@ -26,9 +26,12 @@ public abstract class MsSqlWebApplicationFactory<TMarker, TDbContext> : BaseWebA
     }
 
     /// <summary>
-    /// Configure the database context. Concrete implementations should override this.
+    /// Configure the database context. Override when the application's own registration does not use the
+    /// <c>BookStoreDb</c> connection string that this factory points at the container.
     /// </summary>
-    protected abstract void ConfigureDatabase(IServiceCollection services);
+    protected virtual void ConfigureDatabase(IServiceCollection services)
+    {
+    }
 
     /// <summary>
     /// Gets the database connection string from the container.
@@ -106,7 +109,8 @@ public abstract class MsSqlWebApplicationFactory<TMarker, TDbContext> : BaseWebA
             _dbConnection,
             new RespawnerOptions
             {
-                DbAdapter = DbAdapter.SqlServer
+                DbAdapter = DbAdapter.SqlServer,
+                TablesToIgnore = [new Respawn.Graph.Table("__EFMigrationsHistory")]
             });
     }
 }

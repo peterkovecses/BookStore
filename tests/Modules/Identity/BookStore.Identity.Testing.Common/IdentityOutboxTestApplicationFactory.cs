@@ -1,10 +1,9 @@
 namespace BookStore.Identity.Testing.Common;
 
-public sealed class IdentityOutboxTestApplicationFactory : BaseWebApplicationFactory<Program>
+public sealed class IdentityOutboxTestApplicationFactory : MsSqlWebApplicationFactory<Program, DbContext>
 {
     private const int SmtpPort = 1025;
     private const int HttpPort = 8025;
-    private readonly MsSqlContainer _database = new MsSqlBuilder(ContainerImages.MsSql).Build();
     private readonly IContainer _mailpit = new ContainerBuilder(ContainerImages.Mailpit)
         .WithPortBinding(SmtpPort, true)
         .WithPortBinding(HttpPort, true)
@@ -13,10 +12,12 @@ public sealed class IdentityOutboxTestApplicationFactory : BaseWebApplicationFac
 
     public Uri MailpitAddress => new($"http://{_mailpit.Hostname}:{_mailpit.GetMappedPublicPort(HttpPort)}");
 
+    protected override Task InitializeDatabaseAsync(IServiceProvider serviceProvider) =>
+        serviceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.UseSetting("ConnectionStrings:BookStoreDb", _database.GetConnectionString());
         builder.UseSetting("ConnectionStrings:book-covers", "UseDevelopmentStorage=true");
         builder.UseSetting("EmailDispatcher:Smtp:Host", _mailpit.Hostname);
         builder.UseSetting("EmailDispatcher:Smtp:Port", _mailpit.GetMappedPublicPort(SmtpPort).ToString());
@@ -43,11 +44,8 @@ public sealed class IdentityOutboxTestApplicationFactory : BaseWebApplicationFac
 
     public override async ValueTask InitializeAsync()
     {
-        await _database.StartAsync();
         await _mailpit.StartAsync();
         await base.InitializeAsync();
-        using var scope = Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
     }
 
     public override async ValueTask DisposeAsync()
@@ -58,14 +56,7 @@ public sealed class IdentityOutboxTestApplicationFactory : BaseWebApplicationFac
         }
         finally
         {
-            try
-            {
-                await _mailpit.DisposeAsync();
-            }
-            finally
-            {
-                await _database.DisposeAsync();
-            }
+            await _mailpit.DisposeAsync();
         }
     }
 }
