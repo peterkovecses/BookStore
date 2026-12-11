@@ -34,4 +34,4 @@ global using System.ComponentModel.DataAnnotations;
 global using Bunit;
 global using BunitTestContext = Bunit.TestContext;
 global using TestContext = Xunit.TestContext;
-global using BookStore.Identity.Contracts;
+global using BookStore.Identity.Contracts;global using BookStore.UI.UnitTests.Features.Authentication.Shared;

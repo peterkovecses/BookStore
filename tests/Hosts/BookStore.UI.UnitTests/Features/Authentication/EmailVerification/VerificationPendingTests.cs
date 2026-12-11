@@ -94,21 +94,20 @@ public sealed class VerificationPendingTests : BunitTestContext
     }
 
     [Fact]
-    public void Dispose_WhenCooldownIsRunning_ShouldStopRefreshingCountdown()
+    public void Dispose_WhenCooldownIsRunning_ShouldDisposeCountdownTimer()
     {
         // Arrange
-        var clock = new FakeTimeProvider();
-        var expiry = clock.GetUtcNow().AddSeconds(10).ToUnixTimeMilliseconds().ToString();
-        var sut = RenderPage(clock, new Handler(_ => new HttpResponseMessage(HttpStatusCode.NoContent)), expiry);
-        var expected = sut.RenderCount;
+        const int cooldownSeconds = 10;
+        var clock = new TimerTrackingTimeProvider(new FakeTimeProvider());
+        var expiry = clock.GetUtcNow().AddSeconds(cooldownSeconds).ToUnixTimeMilliseconds().ToString();
+        RenderPage(clock, new Handler(_ => new HttpResponseMessage(HttpStatusCode.NoContent)), expiry);
+        clock.ActiveTimers.Should().BePositive();
 
         // Act
         DisposeComponents();
-        var act = () => clock.Advance(TimeSpan.FromMinutes(1));
 
         // Assert
-        act.Should().NotThrow();
-        sut.RenderCount.Should().Be(expected);
+        clock.ActiveTimers.Should().Be(0);
     }
 
     [Fact]
@@ -131,7 +130,7 @@ public sealed class VerificationPendingTests : BunitTestContext
         sut.WaitForAssertion(() => sut.Find("button[type=submit]").HasAttribute("disabled").Should().BeFalse());
     }
 
-    private IRenderedComponent<VerificationPending> RenderPage(FakeTimeProvider clock, Handler handler, string? stored = null)
+    private IRenderedComponent<VerificationPending> RenderPage(TimeProvider clock, Handler handler, string? stored = null)
     {
         JSInterop.Setup<string?>("sessionStorage.getItem", StorageKey).SetResult(stored);
         JSInterop.SetupVoid("sessionStorage.setItem", invocation => Equals(invocation.Arguments[0], StorageKey)).SetVoidResult();
