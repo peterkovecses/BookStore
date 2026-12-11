@@ -18,7 +18,7 @@ public sealed class SharedKeyRingRecoveryTests
         var request = new CertificateRequest("CN=BookStore recovery test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         File.WriteAllBytes(certificatePath, certificate.Export(X509ContentType.Pkcs12, certificatePassword));
-        await using var database = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
+        await using var database = new MsSqlBuilder(ContainerImages.MsSql).Build();
         var sender = Substitute.For<IEmailSender>();
         var delivered = new TaskCompletionSource<EmailMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var accepted = new ConcurrentQueue<EmailMessage>();

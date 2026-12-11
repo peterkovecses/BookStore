@@ -14,7 +14,7 @@ public sealed class MailpitTests
         const string name = "<Alice & Bob>";
         const string verifyLink = "https://example.com/verify?token=abc&name=\"<script>\"";
         const string resetLink = "https://example.com/reset?token=xyz&name=\"<script>\"";
-        await using var container = new ContainerBuilder("axllent/mailpit:latest")
+        await using var container = new ContainerBuilder(ContainerImages.Mailpit)
             .WithPortBinding(smtpPort, true)
             .WithPortBinding(httpPort, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(smtpPort))

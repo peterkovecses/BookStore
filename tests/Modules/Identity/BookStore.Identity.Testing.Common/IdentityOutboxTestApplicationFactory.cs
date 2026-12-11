@@ -4,8 +4,8 @@ public sealed class IdentityOutboxTestApplicationFactory : BaseWebApplicationFac
 {
     private const int SmtpPort = 1025;
     private const int HttpPort = 8025;
-    private readonly MsSqlContainer _database = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
-    private readonly IContainer _mailpit = new ContainerBuilder("axllent/mailpit:latest")
+    private readonly MsSqlContainer _database = new MsSqlBuilder(ContainerImages.MsSql).Build();
+    private readonly IContainer _mailpit = new ContainerBuilder(ContainerImages.Mailpit)
         .WithPortBinding(SmtpPort, true)
         .WithPortBinding(HttpPort, true)
         .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(SmtpPort))

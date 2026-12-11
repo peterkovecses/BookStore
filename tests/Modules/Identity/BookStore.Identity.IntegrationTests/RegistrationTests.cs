@@ -2,7 +2,7 @@ namespace BookStore.Identity.IntegrationTests;
 
 public sealed class IdentityFactory : BaseWebApplicationFactory<Program>
 {
-    private readonly MsSqlContainer _database = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
+    private readonly MsSqlContainer _database = new MsSqlBuilder(ContainerImages.MsSql).Build();
     public ConcurrentBag<string> GeneratedIds { get; } = [];
     public RecordingLoggerProvider Logs { get; } = new();
 
